@@ -1127,6 +1127,7 @@ export class DogfightManager {
     this.seat = seat;
     this.showCockpit(kind);
     this.x = st.x; this.y = st.y; this.z = st.z;
+    this.safe = { x: st.x, y: st.y, z: st.z };
     this.hYaw = st.hYaw || 0;
     this.hPitch = 0;
     this.tYaw = 0;
@@ -1269,15 +1270,19 @@ export class DogfightManager {
   }
 
   // The jet stops dead and the pilot takes a crash hit (at most one a second)
+  // Hitting something: the blast and fire go where the jet was last clear, and the jet
+  // bounces back to that spot so it can keep flying away.
   crash() {
-    this.speed = 0;
+    const clear = this.safe || { x: this.x, y: this.y, z: this.z };
     const now = performance.now();
     if (now - (this.lastCrash || 0) > 3000) {
       this.lastCrash = now;
       this.deps.notify('Crashed into a structure!');
-      this.crashBlast({ x: this.x, y: this.y, z: this.z });
+      this.crashBlast(clear);
       if (this.deps.hurt) this.deps.hurt(CRASH_SELF);
     }
+    this.x = clear.x; this.y = clear.y; this.z = clear.z;
+    this.speed = Math.max(this.speed, 25);
   }
 
   flyJet(dt, input) {
@@ -1300,6 +1305,7 @@ export class DogfightManager {
       this.crash();
     } else {
       this.x = nx; this.y = ny; this.z = nz;
+      this.safe = { x: nx, y: ny, z: nz }; // last spot clear of everything, where a crash bounces back to
     }
 
     // Below stall speed the jet drops
