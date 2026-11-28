@@ -19,7 +19,7 @@ const TERMINAL_COOLDOWN = 15000; // ms between spawns from one terminal
 const TERMINAL_REACH = 4;        // metres
 // Jet missiles (G, pilot only): four per jet, rearmed when you land
 const MISSILE_COUNT = 4;
-const MISSILE_SPEED = 90;        // metres per second
+const MISSILE_SPEED = 160;       // metres per second, faster than a jet
 const MISSILE_LIFE = 5;          // seconds before it burns out
 const MISSILE_RELOAD = 800;      // ms between shots
 const MISSILE_DAMAGE = 200;      // more than a pilot's 100 health + 50 shield, so one hit kills
@@ -33,6 +33,16 @@ const STINGER_COOL = 6;          // seconds between shots
 const STINGER_SPEED = 70;        // metres per second
 const STINGER_DAMAGE = 80;       // halved inside a jet, so 40
 const STATION_CONE = Math.cos(0.1); // crosshair cone for locking, cosine of the angle
+const SAND_START = 3;           // sand buckets each player starts with
+export const SAND_MAX = 5;             // most sand buckets a player can carry
+const FIRE_RADIUS = 7;          // metres
+const FIRE_TIME = 12;           // seconds a fire burns
+const FIRE_DPS = 20;            // damage per second on foot
+const FIRE_VEHICLE_SCALE = 0.3; // vehicles take this share of fire damage
+const CRASH_RADIUS = 14;        // metres
+const CRASH_DAMAGE = 120;       // to others caught in the blast
+const CRASH_SELF = 60;          // to the pilot (halved in a vehicle)
+const CRASH_SCALE = 3.5;        // size of the crash fireball
 // Stinger stations, one inside each garage at the back. Walk up and press H to man one.
 const STINGERS = [
   { team: 'red', x: -141, y: 0, z: -9 },
@@ -89,23 +99,26 @@ export class DogfightManager {
     this.missileShots = [];
     this.fx = [];
     this.parkedLocal = {};   // where a vehicle was left, until the shared record arrives
-    this.stingers = STINGERS.map((s) => ({ ...s, cool: 0 })); // cool: seconds until it can fire again
     this.stingerShots = [];   // stinger missiles this client fired, in flight
     this.stingerGroup = null;
-    this.station = null;      // { idx, team } the stinger station this client is manning
-    this.stationHud = null;
-    this.stationHeld = false; // left mouse button held
-    this.stationWasHeld = false;
-    this.stationLock = null;  // { id, t } the enemy jet being locked, and seconds held
-    this.stationPubAt = 0;    // countdown to the next shared update
-    this.stationShot = 0;     // key of the last shot fired from this client's station
-    this.stationShotTo = null;
-    this.stationRec = {};     // last shared record seen per team
-    this.stationSeen = {};    // when that record last changed (local clock)
-    this.stationShotNo = {};  // last shot key seen per team
-    this.threats = [];        // stations of the other team locking on this client's jet
+    this.stingerCool = 0;     // seconds until this client's stinger can fire again
+    this.holding = false;     // carrying the stinger
+    this.stingerHud = null;
+    this.stingerHeld = false; // left mouse button held
+    this.stingerWasHeld = false;
+    this.stingerLock = null;  // { id, t } the enemy jet being locked, and seconds held
+    this.stingerPubAt = 0;    // countdown to the next shared update
+    this.stingerShot = 0;     // key of the last shot fired by this client
+    this.stingerShotTo = null;
+    this.stingerRec = {};     // last shared record seen per carrier
+    this.stingerSeen = {};    // when that record last changed (local clock)
+    this.stingerShotNo = {};  // last shot key seen per carrier
+    this.threats = [];        // stingers of the other team locking on this client's jet
     this.incomingUntil = 0;   // warning for an incoming stinger shot lasts until this time
     this.incomingFrom = null;
+    this.buckets = SAND_START; // sand buckets carried
+    this.fireMeshes = {};      // shared fires drawn here, by id
+    this.missileMarks = [];    // HUD markers for own missiles in flight
     this.warn = null;
     this.arrow = null;
     this.reset();
@@ -243,6 +256,7 @@ export class DogfightManager {
     if (on === this.enabled) return;
     this.enabled = on;
     if (on) {
+      this.buckets = SAND_START;
       this.ensureCockpits();
       this.ensureTerminals();
       this.ensureStingers();
@@ -250,7 +264,9 @@ export class DogfightManager {
     } else {
       this.destroyVisuals();
       this.destroyTerminals();
-      this.leaveStation();
+      this.dropStinger();
+      this.clearFires();
+      for (const el of this.missileMarks) el.style.display = 'none';
       this.destroyStingers();
       this.clearMissiles();
       this.reset();
@@ -553,7 +569,7 @@ export class DogfightManager {
   }
 
   // Blast: damages every pilot near the point through the normal hit system (unless hurtTargets is false)
-  explode(at, hurtTargets = true) {
+  explode(at, hurtTargets = true, scale = 1) {
     if (hurtTargets) {
       for (const t of this.deps.getTargets()) {
         const c = new THREE.Vector3(t.pos.x, t.pos.y + 1, t.pos.z);
@@ -575,14 +591,14 @@ export class DogfightManager {
     ring.position.y = -at.y + 0.2;
     group.add(smoke, fire, core, ring);
     this.scene.add(group);
-    this.fx.push({ group, life: EXPLOSION_TIME, max: EXPLOSION_TIME });
+    this.fx.push({ group, life: EXPLOSION_TIME, max: EXPLOSION_TIME, scale });
     this.animateExplosion(this.fx[this.fx.length - 1]);
   }
 
   // Grows the fireball from 3 to 14 metres and fades it out
   animateExplosion(f) {
     const p = 1 - f.life / f.max;
-    const R = 3 + 11 * Math.sqrt(p);
+    const R = (3 + 11 * Math.sqrt(p)) * (f.scale || 1);
     const [smoke, fire, core, ring] = f.group.children;
     smoke.scale.setScalar(R);
     smoke.material.opacity = 0.5 * (1 - p);
@@ -597,8 +613,10 @@ export class DogfightManager {
   // Moves the missiles in flight and the blasts; runs every frame in the dogfight server
   updateMissiles(delta) {
     const dt = Math.min(delta, 0.05);
+    this.updateFires(dt);
+    this.updateMarks();
     if (this.enabled) {
-      this.updateStationThreats(dt);
+      this.updateStingerThreats();
       this.updateStingerShots(dt);
       const targets = this.deps.getTargets();
       for (let i = this.missileShots.length - 1; i >= 0; i--) {
@@ -606,7 +624,7 @@ export class DogfightManager {
         m.life -= dt;
         m.pos.addScaledVector(m.dir, MISSILE_SPEED * dt);
         m.group.position.copy(m.pos);
-        let boom = m.life <= 0 || m.pos.y <= 0.2 || this.deps.isBlocked(m.pos.x, m.pos.z, m.pos.y);
+        let boom = m.life <= 0 || m.pos.y <= 0.2 || this.deps.isBlocked(m.pos.x, m.pos.z, m.pos.y) || this.inFire(m.pos);
         if (!boom) {
           for (const t of targets) {
             if (new THREE.Vector3(t.pos.x, t.pos.y + 1, t.pos.z).distanceTo(m.pos) < 2) { boom = true; break; }
@@ -645,7 +663,7 @@ export class DogfightManager {
     if (this.stingerGroup) return;
     this.stingerGroup = new THREE.Group();
     const dark = new THREE.MeshStandardMaterial({ color: 0x20242e, roughness: 0.7 });
-    for (const s of this.stingers) {
+    for (const s of STINGERS) {
       const g = new THREE.Group();
       const accent = new THREE.MeshBasicMaterial({ color: TEAM_TRIM[s.team] });
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 1.6), dark);
@@ -667,12 +685,14 @@ export class DogfightManager {
     this.stingerGroup = null;
   }
 
-  // ---------- stinger stations (one inside each garage) ----------
-  // Stand next to your team's station and press H to man it. Aim with the mouse, hold left click
-  // on an enemy jet in the crosshair to lock it for 2 s, release to fire. Only the jet's pilot is
-  // targeted. The shared stations record lets that pilot see the lock and an arrow to the garage.
-  stationStand(s) {
-    return { x: s.x + (s.x < 0 ? -3 : 3), y: 0, z: s.z + 3 };
+  // ---------- handheld stinger ----------
+  // Take the stinger from your team's garage rack with T and carry it on foot. Hold left click on an
+  // enemy jet in the crosshair for 2 s, release to fire. Press T at the rack to put it back. It is
+  // lost if you die. Each player's stinger is shared as a record under stingers/{uid}.
+  rackAt(camPos) {
+    const team = this.deps.getTeam && this.deps.getTeam();
+    const s = STINGERS.find((q) => q.team === team);
+    return s && Math.hypot(camPos.x - s.x, camPos.z - s.z) <= 7 ? s : null;
   }
 
   myUid() {
@@ -691,14 +711,14 @@ export class DogfightManager {
     return true;
   }
 
-  // Position of a pilot's jet at its pilot's head height, or null when that pilot is gone
+  // Position of a pilot's jet at pilot head height, or null when that pilot is gone
   pilotPos(id) {
     const p = this.deps.getPilots().find((q) => q.id === id && q.veh);
     return p ? new THREE.Vector3(p.veh.x, p.veh.y + 1, p.veh.z) : null;
   }
 
   // The enemy jet closest to the crosshair inside the cone, in range and in sight, or null
-  stationTargetIn(eye, fwd) {
+  stingerTargetIn(eye, fwd) {
     const me = this.deps.getTeam && this.deps.getTeam();
     let best = null;
     for (const p of this.deps.getPilots()) {
@@ -717,108 +737,80 @@ export class DogfightManager {
     return best;
   }
 
-  // The shared record for a team's station, only if it is still live (changed in the last 1.5 s)
-  stationRecord(team) {
-    const rec = this.deps.getStations ? this.deps.getStations()[team] : null;
-    return rec && rec.uid && performance.now() - (this.stationSeen[team] || 0) < 1500 ? rec : null;
-  }
-
-  // Walk up and press H to man your team's station; press H again to leave it
-  toggleStation(camPos, team) {
+  // T: take the stinger from the rack, or put it back on the rack
+  toggleStinger(camPos) {
     if (!this.enabled) return false;
-    if (this.station) {
-      this.leaveStation(true);
-      return false;
-    }
     if (this.active) {
       this.deps.notify('Get out of the vehicle first.');
       return false;
     }
-    const idx = STINGERS.findIndex((s) => s.team === team);
-    if (idx < 0) {
-      this.deps.notify('Your team has no stinger station.');
+    if (!this.rackAt(camPos)) {
+      this.deps.notify('Walk up to your team\'s garage rack.');
       return false;
     }
-    const s = STINGERS[idx];
-    if (Math.hypot(camPos.x - s.x, camPos.z - s.z) > 7) {
-      this.deps.notify('Walk up to your team\'s stinger station.');
+    if (this.holding) {
+      this.dropStinger();
+      this.deps.notify('Stinger back on the rack.');
       return false;
     }
-    const rec = this.stationRecord(team);
-    if (rec && rec.uid !== this.myUid()) {
-      this.deps.notify('Someone is already on that stinger.');
-      return false;
-    }
-    this.station = { idx, team };
-    this.stationHeld = false;
-    this.stationWasHeld = false;
-    this.stationLock = null;
-    this.stationPubAt = 0;
-    this.ensureStationHud();
-    this.stationHud.style.display = 'block';
+    this.holding = true;
+    this.stingerHeld = false;
+    this.stingerWasHeld = false;
+    this.stingerLock = null;
+    this.stingerPubAt = 0;
+    this.ensureStingerHud();
+    this.stingerHud.style.display = 'block';
     return true;
   }
 
-  // Leaves the station. moveOut puts the player on the ground beside it.
-  leaveStation(moveOut = false) {
-    const st = this.station;
-    if (!st) return;
-    const s = STINGERS[st.idx];
-    this.station = null;
-    this.stationHeld = false;
-    this.stationWasHeld = false;
-    this.stationLock = null;
-    if (this.deps.writeStation) this.deps.writeStation(st.team, null);
-    if (this.stationHud) this.stationHud.style.display = 'none';
-    if (moveOut && this.deps.onExit) {
-      const stand = this.stationStand(s);
-      this.deps.onExit({ x: stand.x, y: 0, z: stand.z });
-    }
+  // Puts the stinger away: back on the rack, on death, or when leaving the dogfight
+  dropStinger() {
+    if (!this.holding) return;
+    this.holding = false;
+    this.stingerHeld = false;
+    this.stingerWasHeld = false;
+    this.stingerLock = null;
+    if (this.deps.writeStinger) this.deps.writeStinger(null);
+    if (this.stingerHud) this.stingerHud.style.display = 'none';
   }
 
   // Left mouse button state, from main.js
   setTrigger(down) {
-    this.stationHeld = !!down;
+    this.stingerHeld = !!down;
   }
 
-  // Runs the manned station: aim, lock on, fire on release. Returns the camera position for this frame.
-  updateStation(delta, aim) {
-    const st = this.station;
-    if (!st) return null;
-    const s = STINGERS[st.idx];
-    const sc = this.stingers[st.idx];
+  // Runs the carried stinger each frame: aim, lock on, fire on release
+  updateStinger(delta, aim, eye) {
+    if (!this.holding || !this.enabled) return;
     const dt = Math.min(delta, 0.05);
-    const stand = this.stationStand(s);
-    const eye = { x: stand.x, y: 1.7, z: stand.z };
+    this.stingerCool = Math.max(0, this.stingerCool - dt);
     const cp = Math.cos(aim.pitch);
     const fwd = { x: -Math.sin(aim.yaw) * cp, y: Math.sin(aim.pitch), z: -Math.cos(aim.yaw) * cp };
-    const lock = this.stationLock;
-    if (this.stationHeld && sc.cool <= 0) {
-      const hit = this.stationTargetIn(eye, fwd);
-      if (!hit) this.stationLock = null;
-      else if (!lock || lock.id !== hit.id) this.stationLock = { id: hit.id, t: 0 };
+    const lock = this.stingerLock;
+    if (this.stingerHeld && this.stingerCool <= 0) {
+      const hit = this.stingerTargetIn(eye, fwd);
+      if (!hit) this.stingerLock = null;
+      else if (!lock || lock.id !== hit.id) this.stingerLock = { id: hit.id, t: 0 };
       else lock.t = Math.min(STINGER_LOCK, lock.t + dt);
     } else {
-      // Released: fire if the lock was complete and the station has cooled down
-      if (!this.stationHeld && this.stationWasHeld && lock && lock.t >= STINGER_LOCK && sc.cool <= 0) {
-        this.fireStation(st, s, lock.id, fwd);
+      // Released: fire if the lock was complete and the stinger has cooled down
+      if (!this.stingerHeld && this.stingerWasHeld && lock && lock.t >= STINGER_LOCK && this.stingerCool <= 0) {
+        this.fireStinger(eye, fwd, lock.id);
       }
-      this.stationLock = null;
+      this.stingerLock = null;
     }
-    this.stationWasHeld = this.stationHeld;
-    this.stationPubAt -= dt;
-    if (this.stationPubAt <= 0) {
-      this.stationPubAt = 0.2;
-      this.publishStation(st.team);
+    this.stingerWasHeld = this.stingerHeld;
+    this.stingerPubAt -= dt;
+    if (this.stingerPubAt <= 0) {
+      this.stingerPubAt = 0.2;
+      this.publishStinger(eye);
     }
-    this.updateStationHud(sc);
-    return eye;
+    this.updateStingerHud();
   }
 
-  fireStation(st, s, targetId, fwd) {
-    const sc = this.stingers[st.idx];
-    sc.cool = STINGER_COOL;
-    const pos = new THREE.Vector3(s.x, 2, s.z);
+  fireStinger(eye, fwd, targetId) {
+    this.stingerCool = STINGER_COOL;
+    const pos = new THREE.Vector3(eye.x, eye.y - 0.3, eye.z); // launched from the shoulder
     const tp = this.pilotPos(targetId);
     const dir = tp ? tp.clone().sub(pos).normalize() : new THREE.Vector3(fwd.x, fwd.y, fwd.z).normalize();
     const group = this.makeMissile();
@@ -826,73 +818,74 @@ export class DogfightManager {
     group.quaternion.setFromUnitVectors(FORWARD, dir);
     this.scene.add(group);
     this.stingerShots.push({ group, pos, dir, life: 8, target: targetId });
-    this.stationShot = Date.now() + Math.random();
-    this.stationShotTo = targetId;
-    this.publishStation(st.team);
+    this.stingerShot = Date.now() + Math.random();
+    this.stingerShotTo = targetId;
+    this.publishStinger(eye);
   }
 
-  // Shares the station's state so the target jet sees the lock, the arrow and the shot
-  publishStation(team) {
-    const lock = this.stationLock;
+  // Shares the carrier's state so the target jet sees the lock, the arrow and the shot
+  publishStinger(eye) {
+    if (!this.deps.writeStinger) return;
+    const lock = this.stingerLock;
     const ratio = lock ? Math.min(1, lock.t / STINGER_LOCK) : 0;
-    if (!this.deps.writeStation) return;
-    this.deps.writeStation(team, {
-      uid: this.myUid(),
+    this.deps.writeStinger({
+      team: this.deps.getTeam ? this.deps.getTeam() : null,
+      x: eye.x,
+      z: eye.z,
       lock: Math.round(ratio * 100) / 100,
       target: lock && ratio > 0 ? lock.id : null,
-      shot: this.stationShot,
-      shotTo: this.stationShotTo || null
+      shot: this.stingerShot,
+      shotTo: this.stingerShotTo || null
     });
   }
 
-  ensureStationHud() {
-    if (this.stationHud) return;
-    this.stationHud = document.createElement('div');
-    this.stationHud.id = 'dog-station';
-    this.stationHud.style.cssText = 'position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:50; font-family:var(--font-display); color:#e6f7ff; background:rgba(5,10,20,0.7); border-radius:4px; padding:8px 16px; letter-spacing:2px; text-align:center; pointer-events:none; display:none;';
-    document.body.appendChild(this.stationHud);
+  ensureStingerHud() {
+    if (this.stingerHud) return;
+    this.stingerHud = document.createElement('div');
+    this.stingerHud.id = 'dog-stinger';
+    this.stingerHud.style.cssText = 'position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:50; font-family:var(--font-display); color:#e6f7ff; background:rgba(5,10,20,0.7); border-radius:4px; padding:8px 16px; letter-spacing:2px; text-align:center; pointer-events:none; display:none;';
+    document.body.appendChild(this.stingerHud);
   }
 
-  updateStationHud(sc) {
-    if (!this.stationHud) return;
-    const lock = this.stationLock;
-    const state = sc.cool > 0 ? `RELOADING ${sc.cool.toFixed(1)}s` : 'READY';
+  updateStingerHud() {
+    if (!this.stingerHud) return;
+    const lock = this.stingerLock;
+    const state = this.stingerCool > 0 ? `RELOADING ${this.stingerCool.toFixed(1)}s` : 'READY';
     const aim = lock
       ? `LOCK ${Math.round(Math.min(1, lock.t / STINGER_LOCK) * 100)}%`
       : 'HOLD LEFT CLICK ON AN ENEMY JET';
-    this.stationHud.textContent = `STINGER · ${state} · ${aim} · H TO LEAVE`;
+    this.stingerHud.textContent = `STINGER · ${state} · ${aim} · T TO RACK`;
   }
 
-  // Target side: reads the other team's stations. Warns this client's jet about locks and shots.
-  updateStationThreats(dt) {
+  // Target side: reads the stingers of the other team. Warns this client's jet about locks and shots.
+  updateStingerThreats() {
     const now = performance.now();
-    const recs = this.deps.getStations ? this.deps.getStations() : {};
+    const recs = this.deps.getStingers ? this.deps.getStingers() : {};
     const me = this.deps.getTeam && this.deps.getTeam();
     const myId = this.myUid();
     const threats = [];
-    for (const sc of this.stingers) {
-      sc.cool = Math.max(0, sc.cool - dt);
-      if (sc.team === me) continue;
-      const rec = recs[sc.team] || null;
-      if (rec !== this.stationRec[sc.team]) {
-        this.stationRec[sc.team] = rec;
-        this.stationSeen[sc.team] = now;
+    for (const uid of Object.keys(recs)) {
+      const rec = recs[uid];
+      if (!rec || uid === myId || rec.team === me) continue;
+      if (rec !== this.stingerRec[uid]) {
+        this.stingerRec[uid] = rec;
+        this.stingerSeen[uid] = now;
       }
-      if (rec && rec.shot !== undefined) {
-        const seen = this.stationShotNo[sc.team];
+      if (rec.shot !== undefined) {
+        const seen = this.stingerShotNo[uid];
         if (seen === undefined) {
-          this.stationShotNo[sc.team] = rec.shot; // already there when we looked: not a new shot
+          this.stingerShotNo[uid] = rec.shot; // already there when we looked: not a new shot
         } else if (rec.shot !== seen) {
-          this.stationShotNo[sc.team] = rec.shot;
+          this.stingerShotNo[uid] = rec.shot;
           if (rec.shotTo === myId) {
             this.incomingUntil = now + 3000;
-            this.incomingFrom = { x: sc.x, z: sc.z };
+            this.incomingFrom = { x: rec.x, z: rec.z };
           }
         }
       }
-      const live = rec && rec.uid && now - (this.stationSeen[sc.team] || 0) < 1500;
+      const live = now - (this.stingerSeen[uid] || 0) < 1500;
       if (live && rec.target === myId && rec.lock > 0) {
-        threats.push({ team: sc.team, x: sc.x, z: sc.z, lock: rec.lock });
+        threats.push({ team: rec.team, x: rec.x, z: rec.z, lock: rec.lock });
       }
     }
     this.threats = threats;
@@ -912,7 +905,7 @@ export class DogfightManager {
       m.group.position.copy(m.pos);
       m.group.quaternion.setFromUnitVectors(FORWARD, m.dir);
       const hitIt = !!tp && tp.distanceTo(m.pos) < 3;
-      const boom = hitIt || m.life <= 0 || m.pos.y <= 0.2 || this.deps.isBlocked(m.pos.x, m.pos.z, m.pos.y);
+      const boom = hitIt || m.life <= 0 || m.pos.y <= 0.2 || this.deps.isBlocked(m.pos.x, m.pos.z, m.pos.y) || this.inFire(m.pos);
       if (boom) {
         if (hitIt) this.deps.sendHit(m.target, STINGER_DAMAGE, 'Stinger');
         this.explode(m.pos.clone(), false);
@@ -930,6 +923,157 @@ export class DogfightManager {
     const t = this.threats[0];
     if (t) return { x: t.x, z: t.z, text: `STINGER LOCK ${Math.round(t.lock * 100)}% · ${t.team.toUpperCase()} GARAGE` };
     return null;
+  }
+
+  // ---------- sand buckets and fires ----------
+  // E: put out a fire close by, or take a sand bucket at your garage. Returns true when E was used.
+  useAction(camPos) {
+    if (!this.enabled || this.active) return false;
+    const fire = this.nearestFire(camPos, FIRE_RADIUS + 1);
+    if (fire) {
+      if (this.buckets <= 0) {
+        this.deps.notify('No sand buckets. Take more from your garage.');
+        return true;
+      }
+      this.buckets -= 1;
+      if (this.deps.removeFire) this.deps.removeFire(fire.id);
+      this.deps.notify('Fire put out.');
+      return true;
+    }
+    if (this.rackAt(camPos)) {
+      if (this.buckets >= SAND_MAX) {
+        this.deps.notify('Your sand buckets are full.');
+      } else {
+        this.buckets += 1;
+        this.deps.notify(`Sand bucket taken (${this.buckets}/${SAND_MAX}).`);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // The closest live fire within reach of a point on the ground, or null
+  nearestFire(p, reach) {
+    const now = this.deps.now ? this.deps.now() : Date.now();
+    const fires = this.deps.getFires ? this.deps.getFires() : {};
+    let best = null;
+    for (const id of Object.keys(fires)) {
+      const f = fires[id];
+      if (!f || f.until < now) continue;
+      const d = Math.hypot(p.x - f.x, p.z - f.z);
+      if (d <= reach && (!best || d < best.d)) best = { id, d };
+    }
+    return best;
+  }
+
+  // True when a point (missile, shot) is low enough and close enough to a fire to be knocked out
+  inFire(p) {
+    if (p.y > 5) return false;
+    return !!this.nearestFire({ x: p.x, z: p.z }, FIRE_RADIUS);
+  }
+
+  // A jet crash: a big blast that hurts people close by, and a fire on the ground for a while
+  crashBlast(p) {
+    const at = new THREE.Vector3(p.x, p.y + 1, p.z);
+    this.explode(at, false, CRASH_SCALE);
+    for (const t of this.deps.getTargets()) {
+      const c = new THREE.Vector3(t.pos.x, t.pos.y + 1, t.pos.z);
+      if (c.distanceTo(at) <= CRASH_RADIUS) this.deps.sendHit(t.id, CRASH_DAMAGE, 'Crash');
+    }
+    if (this.deps.addFire) {
+      const key = this.deps.addFire({ x: p.x, z: p.z, until: this.deps.now() + FIRE_TIME * 1000 });
+      if (key && this.deps.removeFire) {
+        setTimeout(() => this.deps.removeFire(key), FIRE_TIME * 1000 + 500);
+      }
+    }
+  }
+
+  makeFire(f) {
+    const group = new THREE.Group();
+    group.position.set(f.x, 0, f.z);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(FIRE_RADIUS, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1a0d05, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0.05;
+    group.add(ground);
+    const flame = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.85, depthWrite: false });
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4, 8), flame);
+      cone.position.set(Math.cos(a) * FIRE_RADIUS * 0.5, 2, Math.sin(a) * FIRE_RADIUS * 0.5);
+      group.add(cone);
+    }
+    this.scene.add(group);
+    return group;
+  }
+
+  // Draws the shared fires, and hurts this client's player while standing in one (less in a vehicle)
+  updateFires(dt) {
+    const now = this.deps.now ? this.deps.now() : Date.now();
+    const fires = this.deps.getFires ? this.deps.getFires() : {};
+    for (const id of Object.keys(this.fireMeshes)) {
+      if (!fires[id] || fires[id].until < now) {
+        this.scene.remove(this.fireMeshes[id]);
+        delete this.fireMeshes[id];
+      }
+    }
+    for (const id of Object.keys(fires)) {
+      const f = fires[id];
+      if (!f || f.until < now) continue;
+      if (!this.fireMeshes[id]) this.fireMeshes[id] = this.makeFire(f);
+      this.fireMeshes[id].children.forEach((c, i) => {
+        if (i > 0) c.scale.y = 0.7 + 0.5 * Math.abs(Math.sin(now * 0.006 + i));
+      });
+    }
+    const cam = this.deps.camera.position;
+    if (cam.y > 4) return;
+    for (const id of Object.keys(fires)) {
+      const f = fires[id];
+      if (!f || f.until < now) continue;
+      if (Math.hypot(cam.x - f.x, cam.z - f.z) <= FIRE_RADIUS) {
+        if (this.deps.hurt) this.deps.hurt(FIRE_DPS * dt * (this.active ? FIRE_VEHICLE_SCALE : 1));
+        break;
+      }
+    }
+  }
+
+  clearFires() {
+    for (const id of Object.keys(this.fireMeshes)) this.scene.remove(this.fireMeshes[id]);
+    this.fireMeshes = {};
+  }
+
+  // HUD markers for your missiles in flight: a diamond on screen, or a warning at the bottom if behind
+  updateMarks() {
+    const cam = this.deps.camera;
+    const shots = this.active && this.enabled ? this.missileShots : [];
+    while (this.missileMarks.length < shots.length) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed; z-index:50; font-family:var(--font-display); font-size:0.7rem; letter-spacing:1px; color:#ffd27a; text-shadow:0 0 6px #ff9a1a; pointer-events:none; transform:translate(-50%,-50%); display:none;';
+      document.body.appendChild(el);
+      this.missileMarks.push(el);
+    }
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    for (let i = 0; i < this.missileMarks.length; i++) {
+      const el = this.missileMarks[i];
+      const m = shots[i];
+      if (!m) {
+        el.style.display = 'none';
+        continue;
+      }
+      const d = Math.round(m.pos.distanceTo(cam.position));
+      const front = m.pos.clone().sub(cam.position).dot(fwd) > 0;
+      if (front) {
+        const v = m.pos.clone().project(cam);
+        el.style.left = `${((v.x + 1) / 2) * innerWidth}px`;
+        el.style.top = `${((1 - v.y) / 2) * innerHeight}px`;
+        el.textContent = `◆ MISSILE ${d}m`;
+      } else {
+        el.style.left = '50%';
+        el.style.top = `${innerHeight - 90}px`;
+        el.textContent = `▼ MISSILE BEHIND ${d}m`;
+      }
+      el.style.display = 'block';
+    }
   }
 
   // ---------- boarding ----------
@@ -953,8 +1097,8 @@ export class DogfightManager {
 
   toggleBoard(camPos, team) {
     if (!this.enabled) return false;
-    if (this.station) {
-      this.deps.notify('Leave the stinger first (H).');
+    if (this.holding) {
+      this.deps.notify('Put the stinger back on the rack (T) first.');
       return false;
     }
     if (this.active) { this.exit(); return false; }
@@ -1128,10 +1272,11 @@ export class DogfightManager {
   crash() {
     this.speed = 0;
     const now = performance.now();
-    if (now - (this.lastCrash || 0) > 1000) {
+    if (now - (this.lastCrash || 0) > 3000) {
       this.lastCrash = now;
       this.deps.notify('Crashed into a structure!');
-      if (this.deps.hurt) this.deps.hurt(30);
+      this.crashBlast({ x: this.x, y: this.y, z: this.z });
+      if (this.deps.hurt) this.deps.hurt(CRASH_SELF);
     }
   }
 

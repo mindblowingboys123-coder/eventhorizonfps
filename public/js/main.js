@@ -13,7 +13,8 @@ import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
 import { AbilityManager, ABILITIES, ABILITY_LIST } from './abilities.js';
 import { GadgetManager } from './gadgets.js';
-import { DogfightManager, VEHICLE_DAMAGE_SCALE } from './dogfight.js';
+import { DogfightManager, VEHICLE_DAMAGE_SCALE, SAND_MAX } from './dogfight.js';
+import { InventoryPanel } from './inventory.js';
 const CATACLYSM_MS = 10 * 60 * 1000; // how long the centre floor stays broken
 const SHATTERED_SPAWN = { x: 0, y: 3, z: 0 }; // core island on the shattered floor map
 
@@ -109,9 +110,13 @@ class EventHorizonGame {
       spawnVehicle: (kind, team, slot) => this.multiplayer.spawnDogfightVehicle(kind, team, slot),
       getParked: () => this.multiplayer.getParked(),
       park: (id, st) => this.multiplayer.parkVehicle(id, st),
-      getStations: () => this.multiplayer.getStations(),
-      writeStation: (team, rec) => this.multiplayer.writeStation(team, rec),
       getUid: () => this.multiplayer.myUid,
+      getStingers: () => this.multiplayer.getStingers(),
+      writeStinger: (rec) => this.multiplayer.writeStinger(rec),
+      getFires: () => this.multiplayer.getFires(),
+      addFire: (f) => this.multiplayer.addFire(f),
+      removeFire: (id) => this.multiplayer.removeFire(id),
+      now: () => this.multiplayer.now(),
       getTargets: () => this.multiplayer.getRemotePlayerMeshes().map((p) => ({ id: p.id, pos: p.mesh.position })),
       sendHit: (id, dmg, weapon) => this.multiplayer.sendHit(id, dmg, weapon),
       hurt: (dmg) => this.takeDamage(dmg)
@@ -436,7 +441,7 @@ class EventHorizonGame {
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0 && this.controls.isLocked && !this.isDead) {
-        if (this.dogfight.station) this.dogfight.setTrigger(true);
+        if (this.dogfight.holding && !this.dogfight.active) this.dogfight.setTrigger(true);
         else this.triggerPlayerShoot();
       }
     });
@@ -458,7 +463,9 @@ class EventHorizonGame {
       } else if (e.code === 'Digit4') {
         this.weapons.switchWeapon('blaster');
       } else if (e.code === 'KeyE') {
-        this.useAbility('E');
+        // In the dogfight E puts out fires and takes sand buckets at your garage; otherwise it is the ability
+        const usedDog = this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight' && this.dogfight.useAction(this.camera.position);
+        if (!usedDog) this.useAbility('E');
       } else if (e.code === 'KeyQ') {
         this.useAbility('Q');
       } else if (e.code === 'KeyX') {
@@ -469,10 +476,10 @@ class EventHorizonGame {
           const boarded = this.dogfight.toggleBoard(this.camera.position, this.multiplayer.team);
           if (boarded) this.controls.yaw = this.dogfight.hYaw;
         }
-      } else if (e.code === 'KeyH') {
-        // Man or leave your team's stinger station (dogfight server only)
+      } else if (e.code === 'KeyT') {
+        // Take the stinger from your garage rack, or put it back (dogfight server only)
         if (this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight') {
-          this.dogfight.toggleStation(this.camera.position, this.multiplayer.team);
+          this.dogfight.toggleStinger(this.camera.position);
         }
       } else if (e.code === 'KeyG') {
         // Fire a missile from the jet (dogfight server, jet pilot only)
@@ -1324,7 +1331,27 @@ class EventHorizonGame {
 
   // Dogfight: shows or hides the vehicles, keeps the score and round up to date, and shares
   // your vehicle with other pilots. Runs every frame, whatever the game state.
+  // The inventory panel: sand buckets and the stinger in the dogfight. Shown at all times except the main menu.
+  updateInventory() {
+    if (!this.inventory) this.inventory = new InventoryPanel();
+    const visible = this.gameState !== 'MENU';
+    const dog = this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight';
+    if (!dog) {
+      this.inventory.update(visible, 'INVENTORY', ['Sand buckets and stingers work on the dogfight server']);
+      return;
+    }
+    const lines = [
+      `Sand buckets: ${this.dogfight.buckets}/${SAND_MAX}`,
+      `Stinger: ${this.dogfight.holding ? 'in hand (T to put back)' : 'on the rack (T to take)'}`
+    ];
+    if (this.dogfight.active && this.dogfight.kindOf(this.dogfight.vehicleId) === 'jet') {
+      lines.push(`Missiles: ${this.dogfight.missiles}`);
+    }
+    this.inventory.update(visible, 'INVENTORY', lines);
+  }
+
   dogfightFrame(delta) {
+    this.updateInventory();
     const inDog = this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight';
     this.dogfight.setEnabled(inDog);
     if (!inDog || !this.dogfight.active) {
@@ -1535,21 +1562,20 @@ class EventHorizonGame {
 
       this.gadgets.update(delta);
       this.dogfightFrame(delta);
-      if (this.isDead && this.dogfight.station) this.dogfight.leaveStation(false);
+      if (this.isDead) this.dogfight.dropStinger();
       if (this.isDead && this.deathView) {
         this.updateDeathView(now);
       } else if (this.gadgets.car || this.gadgets.lastCar) {
         this.updateCarView(delta);
       } else if (this.dogfight.active) {
         this.updateDogfightView(delta);
-      } else if (this.dogfight.station) {
-        // Manning a stinger station: the mouse aims, WASD does not move you
-        const sp = this.dogfight.updateStation(delta, { yaw: this.controls.yaw, pitch: this.controls.pitch });
-        if (sp) this.camera.position.set(sp.x, sp.y, sp.z);
       } else if (this.strike) {
         this.updateStrikeView();
       } else {
         this.controls.update(delta);
+      }
+      if (this.dogfight.holding && !this.dogfight.active) {
+        this.dogfight.updateStinger(delta, { yaw: this.controls.yaw, pitch: this.controls.pitch }, this.camera.position);
       }
       this.weapons.update(delta, isMoving, this.controls.isSprinting);
       this.maps.update(delta, this.camera.position);
