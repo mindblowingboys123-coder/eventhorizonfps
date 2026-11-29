@@ -476,7 +476,7 @@ class EventHorizonGame {
           const boarded = this.dogfight.toggleBoard(this.camera.position, this.multiplayer.team);
           if (boarded) this.controls.yaw = this.dogfight.hYaw;
         }
-      } else if (e.code === 'KeyT') {
+      } else if (e.code === 'KeyH') {
         // Take the stinger from your garage rack, or put it back (dogfight server only)
         if (this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight') {
           this.dogfight.toggleStinger(this.camera.position);
@@ -1342,7 +1342,7 @@ class EventHorizonGame {
     }
     const lines = [
       `Sand buckets: ${this.dogfight.buckets}/${SAND_MAX}`,
-      `Stinger: ${this.dogfight.holding ? 'in hand (T to put back)' : 'on the rack (T to take)'}`
+      `Stinger: ${this.dogfight.holding ? 'in hand (H to put back)' : 'on the rack (H to take)'}`
     ];
     if (this.dogfight.active && this.dogfight.kindOf(this.dogfight.vehicleId) === 'jet') {
       lines.push(`Missiles: ${this.dogfight.missiles}`);

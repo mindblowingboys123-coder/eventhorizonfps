@@ -687,7 +687,7 @@ export class DogfightManager {
 
   // ---------- handheld stinger ----------
   // Take the stinger from your team's garage rack with T and carry it on foot. Hold left click on an
-  // enemy jet in the crosshair for 2 s, release to fire. Press T at the rack to put it back. It is
+  // enemy jet in the crosshair for 2 s, release to fire. Press H at the rack to put it back. It is
   // lost if you die. Each player's stinger is shared as a record under stingers/{uid}.
   rackAt(camPos) {
     const team = this.deps.getTeam && this.deps.getTeam();
@@ -737,7 +737,7 @@ export class DogfightManager {
     return best;
   }
 
-  // T: take the stinger from the rack, or put it back on the rack
+  // H: take the stinger from the rack, or put it back on the rack
   toggleStinger(camPos) {
     if (!this.enabled) return false;
     if (this.active) {
@@ -854,7 +854,7 @@ export class DogfightManager {
     const aim = lock
       ? `LOCK ${Math.round(Math.min(1, lock.t / STINGER_LOCK) * 100)}%`
       : 'HOLD LEFT CLICK ON AN ENEMY JET';
-    this.stingerHud.textContent = `STINGER · ${state} · ${aim} · T TO RACK`;
+    this.stingerHud.textContent = `STINGER · ${state} · ${aim} · H TO RACK`;
   }
 
   // Target side: reads the stingers of the other team. Warns this client's jet about locks and shots.
@@ -1098,7 +1098,7 @@ export class DogfightManager {
   toggleBoard(camPos, team) {
     if (!this.enabled) return false;
     if (this.holding) {
-      this.deps.notify('Put the stinger back on the rack (T) first.');
+      this.deps.notify('Put the stinger back on the rack (H) first.');
       return false;
     }
     if (this.active) { this.exit(); return false; }
