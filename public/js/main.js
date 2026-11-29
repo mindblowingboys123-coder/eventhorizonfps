@@ -1346,10 +1346,15 @@ class EventHorizonGame {
   // your vehicle with other pilots. Runs every frame, whatever the game state.
   // The inventory panel: sand buckets and the stinger in the dogfight. Shown at all times except the main menu.
   // Equips an inventory item: a weapon, or the sand buckets. Stingers and missiles are used with keys.
+  // Weapons the player owns (from the shop); the hotbar only lists these
+  ownedWeapons() {
+    return (this.auth && this.auth.profile && this.auth.profile.unlockedWeapons) || ['rifle', 'blaster'];
+  }
+
   onInventorySelect(id) {
     if (id === 'sand') {
       this.weapons.setHeld(true);
-    } else if (this.weapons.weapons[id]) {
+    } else if (this.weapons.weapons[id] && this.ownedWeapons().includes(id)) {
       this.weapons.switchWeapon(id);
     }
   }
@@ -1368,7 +1373,8 @@ class EventHorizonGame {
       return;
     }
     const items = [];
-    Object.keys(this.weapons.weapons).forEach((id, i) => {
+    const owned = this.ownedWeapons();
+    Object.keys(this.weapons.weapons).filter((id) => owned.includes(id)).forEach((id, i) => {
       const w = this.weapons.weapons[id];
       const key = i < 9 ? String(i + 1) : (i === 9 ? '0' : '');
       items.push({ id, name: w.name, count: `${w.currentMag}/${w.reserve}`, selectable: true,
