@@ -21,7 +21,7 @@ export class InventoryPanel {
     this.selected = 0;
     this.sig = '';
 
-    this.hotbar = box(`position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:45; display:none; gap:8px; align-items:flex-end; font-family:${FONT}; color:#e6f7ff; pointer-events:none;`, 'inventory-hotbar');
+    this.hotbar = box(`position:fixed; left:50%; bottom:56px; transform:translateX(-50%); z-index:45; display:none; gap:8px; align-items:flex-end; font-family:${FONT}; color:#e6f7ff; pointer-events:none;`, 'inventory-hotbar');
     document.body.appendChild(this.hotbar);
 
     this.screen = box(`position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:rgba(3,6,12,0.7); font-family:${FONT}; color:#e6f7ff;`, 'inventory-screen');
