@@ -102,6 +102,7 @@ export class WeaponManager {
 
     // Active weapon state
     this.currentWeaponId = 'rifle';
+    this.sandHeld = false; // the sand bucket is in hand instead of a gun
     this.weapons = {};
     for (const key in WEAPON_DEFS) {
       this.weapons[key] = {
@@ -258,6 +259,7 @@ export class WeaponManager {
   switchWeapon(weaponId) {
     if (!this.weapons[weaponId]) return;
     this.currentWeaponId = weaponId;
+    this.sandHeld = false;
     this.isReloading = false;
 
     for (const key in this.weaponMeshes) {
@@ -295,7 +297,16 @@ export class WeaponManager {
     );
   }
 
+  // Holds or puts away the sand bucket. While held, no gun is shown and nothing fires.
+  setHeld(on) {
+    this.sandHeld = !!on;
+    for (const key in this.weaponMeshes) {
+      this.weaponMeshes[key].visible = !this.sandHeld && key === this.currentWeaponId;
+    }
+  }
+
   shoot(origin, direction, customTracerColor = null) {
+    if (this.sandHeld) return null;
     if (!this.canShoot()) {
       if (this.getActiveWeapon().currentMag <= 0 && !this.isReloading) {
         this.reload();

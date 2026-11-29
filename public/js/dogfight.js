@@ -36,13 +36,19 @@ const STATION_CONE = Math.cos(0.1); // crosshair cone for locking, cosine of the
 const SAND_START = 3;           // sand buckets each player starts with
 export const SAND_MAX = 5;             // most sand buckets a player can carry
 const FIRE_RADIUS = 7;          // metres
-const FIRE_TIME = 12;           // seconds a fire burns
+const FIRE_TIME = 25;           // seconds a fire burns
 const FIRE_DPS = 20;            // damage per second on foot
 const FIRE_VEHICLE_SCALE = 0.3; // vehicles take this share of fire damage
 const CRASH_RADIUS = 14;        // metres
 const CRASH_DAMAGE = 120;       // to others caught in the blast
 const CRASH_SELF = 60;          // to the pilot (halved in a vehicle)
 const CRASH_SCALE = 3.5;        // size of the crash fireball
+const FIRE_START = 0.35;        // a new fire starts at this share of its full size
+const FIRE_GROW = 12;           // seconds for a fire to spread to full size
+const POUR_TIME = 1.2;          // seconds a sand bucket takes to pour out
+const CRASH_LIGHT = 25;         // m/s: bumps below this do nothing
+const CRASH_FIRE = 40;          // m/s: hits from here cause a blast and a fire
+const CRASH_KILL = 90;          // m/s: hits from here kill the pilot
 // Stinger stations, one inside each garage at the back. Walk up and press H to man one.
 const STINGERS = [
   { team: 'red', x: -141, y: 0, z: -9 },
@@ -117,6 +123,10 @@ export class DogfightManager {
     this.incomingUntil = 0;   // warning for an incoming stinger shot lasts until this time
     this.incomingFrom = null;
     this.buckets = SAND_START; // sand buckets carried
+    this.pourT = 0;            // seconds left in the current pour
+    this.sandMesh = null;      // the bucket held in front of the camera
+    this.sandPivot = null;
+    this.sandStream = null;
     this.fireMeshes = {};      // shared fires drawn here, by id
     this.missileMarks = [];    // HUD markers for own missiles in flight
     this.warn = null;
@@ -266,6 +276,7 @@ export class DogfightManager {
       this.destroyTerminals();
       this.dropStinger();
       this.clearFires();
+      if (this.deps.setSandHeld) this.deps.setSandHeld(false);
       for (const el of this.missileMarks) el.style.display = 'none';
       this.destroyStingers();
       this.clearMissiles();
@@ -926,16 +937,22 @@ export class DogfightManager {
   }
 
   // ---------- sand buckets and fires ----------
-  // E: put out a fire close by, or take a sand bucket at your garage. Returns true when E was used.
+  // Equip sand buckets from the hotbar, then press E near a fire to pour one out. E at your garage
+  // takes another bucket (up to SAND_MAX) without equipping.
   useAction(camPos) {
     if (!this.enabled || this.active) return false;
-    const fire = this.nearestFire(camPos, FIRE_RADIUS + 1);
+    const fire = this.nearestFire(camPos, 1);
     if (fire) {
+      if (!(this.deps.isSandHeld && this.deps.isSandHeld())) {
+        this.deps.notify('Equip sand buckets from the hotbar first (scroll, or I).');
+        return true;
+      }
       if (this.buckets <= 0) {
         this.deps.notify('No sand buckets. Take more from your garage.');
         return true;
       }
       this.buckets -= 1;
+      this.pourT = POUR_TIME;
       if (this.deps.removeFire) this.deps.removeFire(fire.id);
       this.deps.notify('Fire put out.');
       return true;
@@ -952,8 +969,15 @@ export class DogfightManager {
     return false;
   }
 
-  // The closest live fire within reach of a point on the ground, or null
-  nearestFire(p, reach) {
+  // How big a fire is now: it starts at FIRE_START of its full size and spreads to full over FIRE_GROW seconds
+  fireRadius(f, now) {
+    const t = Math.max(0, (now - (f.at || now)) / 1000);
+    const k = FIRE_START + (1 - FIRE_START) * Math.min(1, t / FIRE_GROW);
+    return (f.r || FIRE_RADIUS) * k;
+  }
+
+  // The closest live fire that reaches a point on the ground (extra metres of reach), or null
+  nearestFire(p, extra = 0) {
     const now = this.deps.now ? this.deps.now() : Date.now();
     const fires = this.deps.getFires ? this.deps.getFires() : {};
     let best = null;
@@ -961,53 +985,55 @@ export class DogfightManager {
       const f = fires[id];
       if (!f || f.until < now) continue;
       const d = Math.hypot(p.x - f.x, p.z - f.z);
-      if (d <= reach && (!best || d < best.d)) best = { id, d };
+      if (d <= this.fireRadius(f, now) + extra && (!best || d < best.d)) best = { id, d };
     }
     return best;
   }
 
-  // True when a point (missile, shot) is low enough and close enough to a fire to be knocked out
+  // True when a point (missile, shot) is low enough and inside a fire, so it is knocked out
   inFire(p) {
     if (p.y > 5) return false;
-    return !!this.nearestFire({ x: p.x, z: p.z }, FIRE_RADIUS);
+    return !!this.nearestFire({ x: p.x, z: p.z }, 0);
   }
 
-  // A jet crash: a big blast that hurts people close by, and a fire on the ground for a while
-  crashBlast(p) {
+  // A hard crash: a blast that hurts people close by, and a fire on the ground. Bigger hits make a
+  // bigger blast and fire. Hits below CRASH_FIRE leave no blast and no fire.
+  crashBlast(p, hit) {
+    const k = Math.max(0, Math.min(1, (hit - CRASH_FIRE) / (CRASH_KILL - CRASH_FIRE)));
     const at = new THREE.Vector3(p.x, p.y + 1, p.z);
-    this.explode(at, false, CRASH_SCALE);
+    this.explode(at, false, CRASH_SCALE * (0.6 + 0.4 * k));
+    const radius = CRASH_RADIUS * (0.6 + 0.4 * k);
+    const dmg = CRASH_DAMAGE * (0.5 + 0.5 * k);
     for (const t of this.deps.getTargets()) {
       const c = new THREE.Vector3(t.pos.x, t.pos.y + 1, t.pos.z);
-      if (c.distanceTo(at) <= CRASH_RADIUS) this.deps.sendHit(t.id, CRASH_DAMAGE, 'Crash');
+      if (c.distanceTo(at) <= radius) this.deps.sendHit(t.id, dmg, 'Crash');
     }
     if (this.deps.addFire) {
-      const key = this.deps.addFire({ x: p.x, z: p.z, until: this.deps.now() + FIRE_TIME * 1000 });
+      const now = this.deps.now();
+      const key = this.deps.addFire({ x: p.x, z: p.z, r: 4 + 6 * k, at: now, until: now + FIRE_TIME * 1000 });
       if (key && this.deps.removeFire) {
         setTimeout(() => this.deps.removeFire(key), FIRE_TIME * 1000 + 500);
       }
     }
   }
 
-  makeFire(f) {
+  makeFire() {
     const group = new THREE.Group();
-    group.position.set(f.x, 0, f.z);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(FIRE_RADIUS, 24),
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 24),
       new THREE.MeshBasicMaterial({ color: 0x1a0d05, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = 0.05;
     group.add(ground);
     const flame = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.85, depthWrite: false });
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4, 8), flame);
-      cone.position.set(Math.cos(a) * FIRE_RADIUS * 0.5, 2, Math.sin(a) * FIRE_RADIUS * 0.5);
-      group.add(cone);
+      group.add(new THREE.Mesh(new THREE.ConeGeometry(1.6, 4, 8), flame));
     }
     this.scene.add(group);
     return group;
   }
 
-  // Draws the shared fires, and hurts this client's player while standing in one (less in a vehicle)
+  // Draws the shared fires as they spread, and hurts this client's player while standing in one
+  // (much less in a vehicle)
   updateFires(dt) {
     const now = this.deps.now ? this.deps.now() : Date.now();
     const fires = this.deps.getFires ? this.deps.getFires() : {};
@@ -1020,9 +1046,16 @@ export class DogfightManager {
     for (const id of Object.keys(fires)) {
       const f = fires[id];
       if (!f || f.until < now) continue;
-      if (!this.fireMeshes[id]) this.fireMeshes[id] = this.makeFire(f);
-      this.fireMeshes[id].children.forEach((c, i) => {
-        if (i > 0) c.scale.y = 0.7 + 0.5 * Math.abs(Math.sin(now * 0.006 + i));
+      if (!this.fireMeshes[id]) this.fireMeshes[id] = this.makeFire();
+      const r = this.fireRadius(f, now);
+      const g = this.fireMeshes[id];
+      g.position.set(f.x, 0, f.z);
+      g.children[0].scale.setScalar(r);
+      g.children.forEach((c, i) => {
+        if (i === 0) return;
+        const a = ((i - 1) / 7) * Math.PI * 2;
+        c.position.set(Math.cos(a) * r * 0.5, 2, Math.sin(a) * r * 0.5);
+        c.scale.y = 0.7 + 0.5 * Math.abs(Math.sin(now * 0.006 + i));
       });
     }
     const cam = this.deps.camera.position;
@@ -1030,16 +1063,56 @@ export class DogfightManager {
     for (const id of Object.keys(fires)) {
       const f = fires[id];
       if (!f || f.until < now) continue;
-      if (Math.hypot(cam.x - f.x, cam.z - f.z) <= FIRE_RADIUS) {
+      if (Math.hypot(cam.x - f.x, cam.z - f.z) <= this.fireRadius(f, now)) {
         if (this.deps.hurt) this.deps.hurt(FIRE_DPS * dt * (this.active ? FIRE_VEHICLE_SCALE : 1));
         break;
       }
     }
+    this.updatePour(dt);
   }
 
   clearFires() {
     for (const id of Object.keys(this.fireMeshes)) this.scene.remove(this.fireMeshes[id]);
     this.fireMeshes = {};
+  }
+
+  // The sand bucket held in front of the camera. Pouring tilts it and runs a stream down.
+  ensureSandMesh() {
+    if (this.sandMesh) return;
+    const g = new THREE.Group();
+    const bucket = new THREE.MeshStandardMaterial({ color: 0x8a7d5f, roughness: 0.8 });
+    const sand = new THREE.MeshStandardMaterial({ color: 0xd8b87a, roughness: 1 });
+    const pivot = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.2, 14), bucket);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.02, 14), sand);
+    top.position.y = 0.09;
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    handle.position.y = 0.1;
+    handle.rotation.z = Math.PI;
+    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.2, 6),
+      new THREE.MeshBasicMaterial({ color: 0xd8b87a, transparent: true, opacity: 0.85 }));
+    stream.position.set(0.12, -0.5, 0);
+    stream.visible = false;
+    pivot.add(body, top, handle, stream);
+    g.add(pivot);
+    g.position.set(0.25, -0.25, -0.5);
+    this.deps.camera.add(g);
+    g.visible = false;
+    this.sandMesh = g;
+    this.sandPivot = pivot;
+    this.sandStream = stream;
+  }
+
+  updatePour(dt) {
+    const held = !!(this.deps.isSandHeld && this.deps.isSandHeld()) && this.enabled && !this.active;
+    if (held) this.ensureSandMesh();
+    if (!this.sandMesh) return;
+    this.sandMesh.visible = held;
+    this.pourT = Math.max(0, this.pourT - dt);
+    const pouring = this.pourT > 0;
+    const p = pouring ? 1 - this.pourT / POUR_TIME : 0;
+    this.sandPivot.rotation.z = pouring ? -Math.sin(p * Math.PI) * 1.5 : 0;
+    this.sandStream.visible = pouring;
   }
 
   // HUD markers for your missiles in flight: a diamond on screen, or a warning at the bottom if behind
@@ -1099,6 +1172,10 @@ export class DogfightManager {
     if (!this.enabled) return false;
     if (this.holding) {
       this.deps.notify('Put the stinger back on the rack (H) first.');
+      return false;
+    }
+    if (this.deps.isSandHeld && this.deps.isSandHeld()) {
+      this.deps.notify('Put the sand buckets away first (scroll to a weapon).');
       return false;
     }
     if (this.active) { this.exit(); return false; }
@@ -1270,19 +1347,25 @@ export class DogfightManager {
   }
 
   // The jet stops dead and the pilot takes a crash hit (at most one a second)
-  // Hitting something: the blast and fire go where the jet was last clear, and the jet
-  // bounces back to that spot so it can keep flying away.
+  // Hitting something. Light bumps do nothing. Harder hits cause a blast and a fire, and at
+  // CRASH_KILL and above the pilot dies. The jet bounces back to where it was last clear.
   crash() {
+    const hit = this.speed;
     const clear = this.safe || { x: this.x, y: this.y, z: this.z };
     const now = performance.now();
-    if (now - (this.lastCrash || 0) > 3000) {
+    if (hit >= CRASH_LIGHT && now - (this.lastCrash || 0) > 3000) {
       this.lastCrash = now;
-      this.deps.notify('Crashed into a structure!');
-      this.crashBlast(clear);
-      if (this.deps.hurt) this.deps.hurt(CRASH_SELF);
+      if (hit >= CRASH_KILL) {
+        this.deps.notify('Crashed at full speed!');
+        if (this.deps.hurt) this.deps.hurt(1e6);
+      } else {
+        this.deps.notify('Crashed into a structure!');
+        if (this.deps.hurt) this.deps.hurt(CRASH_SELF * (hit / CRASH_KILL));
+      }
+      if (hit >= CRASH_FIRE) this.crashBlast(clear, hit);
     }
     this.x = clear.x; this.y = clear.y; this.z = clear.z;
-    this.speed = Math.max(this.speed, 25);
+    this.speed = Math.max(25, hit * 0.5);
   }
 
   flyJet(dt, input) {
