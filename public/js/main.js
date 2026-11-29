@@ -394,7 +394,7 @@ class EventHorizonGame {
     // Pointer lock events
     window.addEventListener('pointer_lock_change', (e) => {
       if (this.strike) return; // the overhead targeting view frees the mouse on purpose
-      if (!e.detail.isLocked && this.gameState !== 'MENU') {
+      if (!e.detail.isLocked && this.gameState !== 'MENU' && !(this.inventory && this.inventory.open)) {
         this.ui.togglePauseMenu(true);
       } else {
         this.ui.togglePauseMenu(false);
@@ -437,6 +437,10 @@ class EventHorizonGame {
     document.addEventListener('keyup', (e) => {
       if (e.code === 'KeyZ') this.weapons.aiming = false;
     });
+    // I opens the inventory screen (it frees the mouse, so the pause menu stays closed)
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyI' && !e.repeat && this.inventory && this.gameState !== 'MENU') this.inventory.toggle();
+    });
 
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
     this.canvas.addEventListener('mousedown', (e) => {
@@ -452,7 +456,9 @@ class EventHorizonGame {
     // Keybindings: 1-4 for weapons, R for reload
     document.addEventListener('keydown', (e) => {
       if (!this.controls.isLocked) return;
-      if (e.code === 'KeyR') {
+      if (this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight' && /^Digit[1-3]$/.test(e.code)) {
+        if (this.inventory) this.inventory.select(Number(e.code.slice(5)));
+      } else if (e.code === 'KeyR') {
         this.weapons.reload();
       } else if (e.code === 'Digit1') {
         this.weapons.switchWeapon('rifle');
@@ -1333,21 +1339,33 @@ class EventHorizonGame {
   // your vehicle with other pilots. Runs every frame, whatever the game state.
   // The inventory panel: sand buckets and the stinger in the dogfight. Shown at all times except the main menu.
   updateInventory() {
-    if (!this.inventory) this.inventory = new InventoryPanel();
+    if (!this.inventory) {
+      this.inventory = new InventoryPanel((free) => (free ? this.controls.unlock() : this.controls.lock()));
+    }
     const visible = this.gameState !== 'MENU';
     const dog = this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight';
     if (!dog) {
-      this.inventory.update(visible, 'INVENTORY', ['Sand buckets and stingers work on the dogfight server']);
+      this.inventory.update(visible, [], 'Items work on the dogfight server');
       return;
     }
-    const lines = [
-      `Sand buckets: ${this.dogfight.buckets}/${SAND_MAX}`,
-      `Stinger: ${this.dogfight.holding ? 'in hand (H to put back)' : 'on the rack (H to take)'}`
+    const items = [
+      {
+        id: 'sand',
+        name: 'Sand buckets',
+        count: `${this.dogfight.buckets}/${SAND_MAX}`,
+        desc: 'Stand near a fire and press E to put it out. Press E at your garage for more.'
+      },
+      {
+        id: 'stinger',
+        name: 'Stinger',
+        count: this.dogfight.holding ? '1' : '0',
+        desc: 'Take it from your garage rack with H. Hold left click on an enemy jet to lock, release to fire.'
+      }
     ];
     if (this.dogfight.active && this.dogfight.kindOf(this.dogfight.vehicleId) === 'jet') {
-      lines.push(`Missiles: ${this.dogfight.missiles}`);
+      items.push({ id: 'missiles', name: 'Missiles', count: String(this.dogfight.missiles), desc: 'Fire from the jet with G.' });
     }
-    this.inventory.update(visible, 'INVENTORY', lines);
+    this.inventory.update(visible, items, '');
   }
 
   dogfightFrame(delta) {
