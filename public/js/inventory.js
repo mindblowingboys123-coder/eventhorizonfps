@@ -23,7 +23,7 @@ export class InventoryPanel {
     this.selectedId = null;
     this.sig = '';
 
-    this.hotbar = box(`position:fixed; left:50%; bottom:56px; transform:translateX(-50%); z-index:45; display:none; gap:6px; align-items:flex-end; max-width:96vw; font-family:${FONT}; color:#e6f7ff; pointer-events:none;`, 'inventory-hotbar');
+    this.hotbar = box(`position:fixed; left:50%; bottom:56px; transform:translateX(-50%); z-index:45; display:none; gap:6px; align-items:flex-end; justify-content:center; flex-wrap:wrap; width:94vw; max-width:1100px; font-family:${FONT}; color:#e6f7ff; pointer-events:none;`, 'inventory-hotbar');
     document.body.appendChild(this.hotbar);
 
     this.screen = box(`position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:rgba(3,6,12,0.7); font-family:${FONT}; color:#e6f7ff;`, 'inventory-screen');
@@ -92,14 +92,24 @@ export class InventoryPanel {
     if (this.open) this.renderScreen();
   }
 
+  // Keyboard shortcut for an item: pressing its key equips it
+  hotkey(code) {
+    const it = this.items.find((i) => i.selectable && i.hotkey === code);
+    if (!it) return false;
+    this.onSelect(it.id);
+    return true;
+  }
+
   slot(it) {
     const on = it.id === this.selectedId;
-    const s = box(`width:78px; flex:0 0 auto; padding:7px 5px; text-align:center; background:rgba(5,10,20,0.78); border:2px solid ${on ? '#7fd8ff' : 'rgba(120,200,255,0.25)'}; border-radius:8px; box-shadow:${on ? '0 0 12px rgba(127,216,255,0.6)' : 'none'};`);
-    const name = box('font-size:0.62rem; letter-spacing:1px; line-height:1.2; min-height:2.4em;');
+    const s = box(`width:80px; flex:0 0 auto; padding:6px 4px; text-align:center; background:rgba(5,10,20,0.78); border:2px solid ${on ? '#7fd8ff' : 'rgba(120,200,255,0.25)'}; border-radius:8px; box-shadow:${on ? '0 0 12px rgba(127,216,255,0.6)' : 'none'};`);
+    const key = box('font-size:0.6rem; opacity:0.6;');
+    key.textContent = it.key || '';
+    const name = box('font-size:0.56rem; letter-spacing:1px; line-height:1.2; min-height:2.4em; overflow-wrap:anywhere;');
     name.textContent = it.name;
-    const count = box('font-size:0.9rem; margin-top:4px;');
+    const count = box('font-size:0.85rem; margin-top:3px;');
     count.textContent = it.count;
-    s.append(name, count);
+    s.append(key, name, count);
     return s;
   }
 

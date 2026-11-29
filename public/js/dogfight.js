@@ -45,6 +45,7 @@ const CRASH_SELF = 60;          // to the pilot (halved in a vehicle)
 const CRASH_SCALE = 3.5;        // size of the crash fireball
 const FIRE_START = 0.35;        // a new fire starts at this share of its full size
 const FIRE_GROW = 12;           // seconds for a fire to spread to full size
+const MISSILE_FIRE_TIME = 10;  // seconds a fire from a missile burns
 const POUR_TIME = 1.2;          // seconds a sand bucket takes to pour out
 const CRASH_LIGHT = 25;         // m/s: bumps below this do nothing
 const CRASH_FIRE = 40;          // m/s: hits from here cause a blast and a fire
@@ -643,6 +644,7 @@ export class DogfightManager {
         }
         if (boom) {
           this.explode(m.pos.clone());
+          if (m.pos.y < 4) this.missileFire(m.pos);
           this.scene.remove(m.group);
           this.missileShots.splice(i, 1);
         }
@@ -1076,6 +1078,14 @@ export class DogfightManager {
     this.fireMeshes = {};
   }
 
+  // A missile that lands on the ground starts a small fire
+  missileFire(p) {
+    if (!this.deps.addFire) return;
+    const now = this.deps.now();
+    const key = this.deps.addFire({ x: p.x, z: p.z, r: 3, at: now, until: now + MISSILE_FIRE_TIME * 1000 });
+    if (key && this.deps.removeFire) setTimeout(() => this.deps.removeFire(key), MISSILE_FIRE_TIME * 1000 + 500);
+  }
+
   // The sand bucket held in front of the camera. Pouring tilts it and runs a stream down.
   ensureSandMesh() {
     if (this.sandMesh) return;
@@ -1500,7 +1510,7 @@ export class DogfightManager {
       this.hud.innerHTML = panel(`
         <div style="font-size:0.75rem; letter-spacing:3px; color:${c};">JET · ${teamName}</div>
         ${bar('ALTITUDE', (this.y / JET_CEILING) * 100, '#7fffd4', `${alt} m`)}
-        ${bar('SPEED', (this.speed / JET_MAX_SPEED) * 100, c, `${Math.round(this.speed)}`)}
+        ${bar('SPEED', (this.speed / JET_MAX_SPEED) * 100, c, `${Math.round(this.speed)} m/s (dies above ${CRASH_KILL})`)}
         ${bar('FUEL', fuel, fuel < 20 ? '#ff4d6d' : '#00f0ff', `${fuel}%${fuel <= 0 ? ' OUT' : ''}`)}
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:0.7rem; letter-spacing:2px; color:#8aa;">
           <span>MISSILES ${pips}</span><span>G FIRE</span></div>

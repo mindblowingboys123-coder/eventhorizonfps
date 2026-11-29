@@ -462,7 +462,10 @@ class EventHorizonGame {
     // Keybindings: 1-4 for weapons, R for reload
     document.addEventListener('keydown', (e) => {
       if (!this.controls.isLocked) return;
-      if (e.code === 'KeyR') {
+      // On the dogfight server the hotbar keys pick any item: 1-9 and 0 for the weapons, - for sand buckets
+      if (this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight' && this.inventory && this.inventory.hotkey(e.code)) {
+        // picked from the hotbar
+      } else if (e.code === 'KeyR') {
         this.weapons.reload();
       } else if (e.code === 'Digit1') {
         this.weapons.switchWeapon('rifle');
@@ -1365,16 +1368,18 @@ class EventHorizonGame {
       return;
     }
     const items = [];
-    for (const id of Object.keys(this.weapons.weapons)) {
+    Object.keys(this.weapons.weapons).forEach((id, i) => {
       const w = this.weapons.weapons[id];
+      const key = i < 9 ? String(i + 1) : (i === 9 ? '0' : '');
       items.push({ id, name: w.name, count: `${w.currentMag}/${w.reserve}`, selectable: true,
-        desc: 'Scroll the mouse wheel, or click, to equip.' });
-    }
+        key, hotkey: key ? `Digit${key}` : null, desc: 'Press its number, or scroll the mouse wheel, to equip.' });
+    });
     items.push({
       id: 'sand',
       name: 'Sand buckets',
       count: `${this.dogfight.buckets}/${SAND_MAX}`,
       selectable: true,
+      key: '-', hotkey: 'Minus',
       desc: 'Equip, then press E near a fire to pour it out. E at your garage takes more.'
     });
     items.push({
