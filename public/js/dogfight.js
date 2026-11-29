@@ -51,11 +51,74 @@ const CRASH_LIGHT = 25;         // m/s: bumps below this do nothing
 const CRASH_FIRE = 40;          // m/s: hits from here cause a blast and a fire
 const CRASH_KILL = 90;          // m/s: hits from here kill the pilot
 // Stinger stations, one inside each garage at the back. Walk up and press H to man one.
+// Bail-out, parachute, garage ladders and roof guns
+const BAIL_MIN = 20;            // m: bail-out is refused below this height
+const CHUTE_FALL = 6;           // m/s the canopy sinks
+const RUNAWAY_PITCH = -0.3;     // radians: a jet with no pilot nose-dives
+const ROOF_Y = 10.6;            // top of a garage roof
+const LADDER_TIME = 2;          // seconds to climb the garage ladder
+const LAUNCHER_COOL = 1;        // seconds between roof launcher shots
+const TURRET_RANGE = 300;       // metres
+const TURRET_DAMAGE = 6;        // per bullet
+const TURRET_RATE = 0.1;        // seconds between bullets
+const GARAGES = [
+  { team: 'red', x: -150, z: 0, side: 1 },
+  { team: 'blue', x: 150, z: 0, side: -1 }
+];
+
 const STINGERS = [
   { team: 'red', x: -141, y: 0, z: -9 },
   { team: 'blue', x: 141, y: 0, z: -9 }
 ];
 const FORWARD = new THREE.Vector3(0, 0, -1);
+
+// Ladder on the outside of a garage's side wall: where you stand to climb, and where you step onto the roof
+function ladderOf(g) {
+  return { footX: g.x + g.side * 16.8, ladderX: g.x + g.side * 15.6, roofX: g.x + g.side * 12, z: g.z };
+}
+
+// Climb progress q: 0 at the ground foot, 1 standing on the roof
+function ladderPoint(L, q) {
+  if (q < 0.7) return { x: L.footX, y: ROOF_Y * (q / 0.7), z: L.z };
+  const b = Math.min(1, (q - 0.7) / 0.3);
+  return { x: L.footX + (L.roofX - L.footX) * b, y: ROOF_Y, z: L.z };
+}
+
+// Two roof guns per garage: a launcher and a machine gun, team only
+const MOUNTS = [];
+for (const g of GARAGES) {
+  MOUNTS.push({ id: `${g.team}-launcher`, kind: 'launcher', team: g.team, x: g.x - g.side * 4, y: ROOF_Y, z: -5 });
+  MOUNTS.push({ id: `${g.team}-mg`, kind: 'mg', team: g.team, x: g.x + g.side * 5, y: ROOF_Y, z: 5 });
+}
+
+// Unit direction for a mouse aim
+function aimDir(aim) {
+  const cp = Math.cos(aim.pitch);
+  return { x: -Math.sin(aim.yaw) * cp, y: Math.sin(aim.pitch), z: -Math.cos(aim.yaw) * cp };
+}
+
+function r2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+// A parachute canopy: a dome above the rider with lines down to them. Used for the local rider and, shared, for everyone else.
+export function makeCanopy() {
+  const g = new THREE.Group();
+  const cloth = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.9, side: THREE.DoubleSide });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cloth);
+  g.add(dome);
+  const lines = new THREE.LineBasicMaterial({ color: 0x222222 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5),
+      new THREE.Vector3(0, -2, 0)
+    ]);
+    g.add(new THREE.Line(geo, lines));
+  }
+  return g;
+}
+
 // Passenger seat offsets inside the car (x to the right, z to the back)
 const SEAT_OFFSETS = [[0, 0], [0.7, 0.5], [-0.7, -0.6], [0.7, -0.9]];
 
@@ -109,6 +172,14 @@ export class DogfightManager {
     this.stingerShots = [];   // stinger missiles this client fired, in flight
     this.stingerGroup = null;
     this.stingerCool = 0;     // seconds until this client's stinger can fire again
+    this.roofSeat = null;     // manning a garage roof gun: { id, kind, sx, sz, yaw, pitch, fireAt }
+    this.chute = null;        // parachuting: { x, y, z }
+    this.chuteMesh = null;
+    this.runaway = null;      // a jet with no pilot, going down: { id, x, y, z, yaw, speed, pubAt }
+    this.climb = null;        // climbing a garage ladder: { L, up, t }
+    this.roofGroup = null;
+    this.mountMeshes = null;
+    this.lastAim = { yaw: 0, pitch: 0 };
     this.holding = false;     // carrying the stinger
     this.stingerHud = null;
     this.stingerHeld = false; // left mouse button held
@@ -280,6 +351,11 @@ export class DogfightManager {
       if (this.deps.setSandHeld) this.deps.setSandHeld(false);
       for (const el of this.missileMarks) el.style.display = 'none';
       this.destroyStingers();
+      if (this.runaway && this.deps.unpark) this.deps.unpark(this.runaway.id);
+      this.runaway = null;
+      this.endChute();
+      this.climb = null;
+      this.destroyRoofKit();
       this.clearMissiles();
       this.reset();
       this.setHud(false);
@@ -778,6 +854,7 @@ export class DogfightManager {
 
   // Puts the stinger away: back on the rack, on death, or when leaving the dogfight
   dropStinger() {
+    this.dismount(true);
     if (!this.holding) return;
     this.holding = false;
     this.stingerHeld = false;
@@ -794,7 +871,7 @@ export class DogfightManager {
 
   // Runs the carried stinger each frame: aim, lock on, fire on release
   updateStinger(delta, aim, eye) {
-    if (!this.holding || !this.enabled) return;
+    if (!(this.holding || (this.roofSeat && this.roofSeat.kind === 'launcher')) || !this.enabled) return;
     const dt = Math.min(delta, 0.05);
     this.stingerCool = Math.max(0, this.stingerCool - dt);
     const cp = Math.cos(aim.pitch);
@@ -822,7 +899,8 @@ export class DogfightManager {
   }
 
   fireStinger(eye, fwd, targetId) {
-    this.stingerCool = STINGER_COOL;
+    this.stingerCool = this.roofSeat ? LAUNCHER_COOL : STINGER_COOL;
+    if (this.roofSeat) this.roofSeat.fireAt = this.nowMs();
     const pos = new THREE.Vector3(eye.x, eye.y - 0.3, eye.z); // launched from the shoulder
     const tp = this.pilotPos(targetId);
     const dir = tp ? tp.clone().sub(pos).normalize() : new THREE.Vector3(fwd.x, fwd.y, fwd.z).normalize();
@@ -943,6 +1021,8 @@ export class DogfightManager {
   // takes another bucket (up to SAND_MAX) without equipping.
   useAction(camPos) {
     if (!this.enabled || this.active) return false;
+    if (this.roofSeat) { this.dismount(false); return true; }
+    if (this.climb) return true;
     const fire = this.nearestFire(camPos, 1);
     if (fire) {
       if (!(this.deps.isSandHeld && this.deps.isSandHeld())) {
@@ -968,6 +1048,11 @@ export class DogfightManager {
       }
       return true;
     }
+    // Roof guns, then the garage ladder (E at the foot climbs, E at the top comes down)
+    const m = this.mountNear(camPos);
+    if (m) return this.mountOn(m);
+    const lad = this.ladderNear(camPos);
+    if (lad) { this.startClimb(lad.L, lad.up); return true; }
     return false;
   }
 
@@ -1169,6 +1254,8 @@ export class DogfightManager {
     for (const id of Object.keys(defs)) {
       const def = defs[id];
       if (def.team && def.team !== team) continue; // the other team's garage car is off limits
+      const pk = this.parkedFor(id);
+      if (pk && pk.runaway) continue; // a jet with no pilot, going down
       const o = occ[id];
       // Where it is now: a pilot's position, else where it was left, else its dock
       const st = (o && o.state) || this.parkedFor(id) || def.dock;
@@ -1188,7 +1275,12 @@ export class DogfightManager {
       this.deps.notify('Put the sand buckets away first (scroll to a weapon).');
       return false;
     }
-    if (this.active) { this.exit(); return false; }
+    if (this.active) {
+      // V in a jet in the air bails out; on the ground it gets out as before
+      const flying = this.kindOf(this.vehicleId) === 'jet' && this.seat === 0 && this.y > 0.6;
+      if (flying) this.bailOut(); else this.exit();
+      return false;
+    }
     const near = this.nearestVehicle(camPos.x, camPos.z, team);
     if (!near) {
       this.deps.notify('No vehicle close enough. Walk up to a jet or your team\'s garage car.');
@@ -1427,6 +1519,337 @@ export class DogfightManager {
     } else {
       this.speed = 0;
     }
+  }
+
+  // ---------- bail-out, parachute, garage ladders and roof guns ----------
+  nowMs() {
+    return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  // V in a jet in the air: the pilot bails out. The jet keeps going nose-down with nobody flying it.
+  bailOut() {
+    if (!this.active || this.seat !== 0) return false;
+    if (this.y < BAIL_MIN) {
+      this.deps.notify(`Too low to bail out. You need ${BAIL_MIN} m.`);
+      return false;
+    }
+    this.runaway = { id: this.vehicleId, x: this.x, y: this.y, z: this.z, yaw: this.hYaw, speed: Math.max(40, this.speed), pubAt: 0 };
+    this.publishRunaway();
+    this.chute = { x: this.x, y: this.y, z: this.z };
+    this.chuteMesh = makeCanopy();
+    this.chuteMesh.position.set(this.x, this.y + 3.2, this.z);
+    this.scene.add(this.chuteMesh);
+    this.active = false;
+    this.vehicleId = null;
+    this.info = null;
+    this.veh = null;
+    this.setHud(false);
+    this.showCockpit(null);
+    this.deps.notify('Bailed out. A and D steer, W and S glide.');
+    return true;
+  }
+
+  // The jet with no pilot: flies on nose-down and crashes when it hits the ground or a structure
+  stepRunaway(dt) {
+    const r = this.runaway;
+    if (!r) return;
+    r.speed = Math.max(40, r.speed - 2 * dt);
+    const cp = Math.cos(RUNAWAY_PITCH);
+    const nx = r.x - Math.sin(r.yaw) * cp * r.speed * dt;
+    const ny = r.y + Math.sin(RUNAWAY_PITCH) * r.speed * dt;
+    const nz = r.z - Math.cos(r.yaw) * cp * r.speed * dt;
+    if (ny <= 0 || this.hitsStructure(nx, ny, nz)) {
+      this.crashBlast({ x: r.x, y: 0, z: r.z }, r.speed);
+      if (this.deps.unpark) this.deps.unpark(r.id);
+      this.runaway = null;
+      return;
+    }
+    r.x = nx; r.y = ny; r.z = nz;
+    r.pubAt -= dt;
+    if (r.pubAt <= 0) {
+      r.pubAt = 0.2;
+      this.publishRunaway();
+    }
+  }
+
+  publishRunaway() {
+    const r = this.runaway;
+    if (!r || !this.deps.park) return;
+    this.deps.park(r.id, { x: r.x, y: r.y, z: r.z, hYaw: r.yaw, hPitch: RUNAWAY_PITCH, tYaw: 0, runaway: true });
+  }
+
+  // The parachute: W and S glide along the view, A and D steer sideways, it sinks at CHUTE_FALL
+  stepChute(dt, input, aim) {
+    const c = this.chute;
+    const fx = -Math.sin(aim.yaw), fz = -Math.cos(aim.yaw);
+    const rx = Math.cos(aim.yaw), rz = -Math.sin(aim.yaw);
+    const glide = (input.forward ? 4 : 0) - (input.back ? 2 : 0);
+    const side = (input.right ? 3 : 0) - (input.left ? 3 : 0);
+    c.x += (fx * glide + rx * side) * dt;
+    c.z += (fz * glide + rz * side) * dt;
+    c.y -= CHUTE_FALL * dt;
+    if (c.y <= 0) {
+      this.endChute();
+      this.deps.onExit({ x: c.x, y: 0, z: c.z });
+      this.deps.notify('Landed.');
+      return null;
+    }
+    if (this.chuteMesh) this.chuteMesh.position.set(c.x, c.y + 3.2, c.z);
+    return { x: c.x, y: c.y + 1.6, z: c.z, yaw: aim.yaw, pitch: aim.pitch };
+  }
+
+  endChute() {
+    this.chute = null;
+    if (this.chuteMesh) this.scene.remove(this.chuteMesh);
+    this.chuteMesh = null;
+  }
+
+  // Ladders: anyone can climb a garage ladder. E at the foot goes up, E near the top comes down.
+  ladderNear(camPos) {
+    for (const g of GARAGES) {
+      const L = ladderOf(g);
+      if (camPos.y < ROOF_Y - 1 && Math.hypot(camPos.x - L.footX, camPos.z - L.z) <= 2.5) return { L, up: true };
+      if (camPos.y > ROOF_Y - 1 && Math.hypot(camPos.x - L.roofX, camPos.z - L.z) <= 3) return { L, up: false };
+    }
+    return null;
+  }
+
+  startClimb(L, up) {
+    this.climb = { L, up, t: 0 };
+    this.deps.notify(up ? 'Climbing the garage ladder...' : 'Climbing down...');
+  }
+
+  stepClimb(dt, aim) {
+    const c = this.climb;
+    c.t += dt;
+    const p = Math.min(1, c.t / LADDER_TIME);
+    const f = ladderPoint(c.L, c.up ? p : 1 - p);
+    if (p >= 1) {
+      this.climb = null;
+      this.deps.onExit(f);
+      return null;
+    }
+    return { x: f.x, y: f.y + 1.6, z: f.z, yaw: aim.yaw, pitch: aim.pitch };
+  }
+
+  // Roof guns: your team's only. Stand within reach of the gun and press E to man it.
+  mountNear(camPos) {
+    const team = this.deps.getTeam && this.deps.getTeam();
+    let best = null;
+    let bestD = 2.2;
+    for (const m of MOUNTS) {
+      if (m.team !== team) continue;
+      if (camPos.y < ROOF_Y - 0.5 || camPos.y > ROOF_Y + 3) continue;
+      const d = Math.hypot(camPos.x - m.x, camPos.z - m.z);
+      if (d < bestD) { bestD = d; best = m; }
+    }
+    return best;
+  }
+
+  // Someone else on this gun, as shared by the other players
+  occupied(id) {
+    const list = this.deps.getMountStates ? this.deps.getMountStates() : [];
+    return list.some((q) => q.id === id);
+  }
+
+  mountOn(m) {
+    if (this.holding) { this.deps.notify('Put the stinger back on the rack (H) first.'); return true; }
+    if (this.deps.isSandHeld && this.deps.isSandHeld()) { this.deps.notify('Put the sand buckets away first (scroll to a weapon).'); return true; }
+    if (this.occupied(m.id)) { this.deps.notify('Someone is already on that gun.'); return true; }
+    const yaw = this.lastAim.yaw;
+    // The seat is 1.4 m behind the gun, so the rider looks along it
+    this.roofSeat = {
+      id: m.id, kind: m.kind, x: m.x, y: m.y, z: m.z,
+      sx: m.x + Math.sin(yaw) * 1.4, sz: m.z + Math.cos(yaw) * 1.4,
+      yaw, pitch: this.lastAim.pitch, fireAt: 0, cool: 0
+    };
+    this.stingerHeld = false;
+    this.stingerWasHeld = false;
+    this.stingerLock = null;
+    if (m.kind === 'launcher') {
+      this.ensureStingerHud();
+      this.stingerHud.style.display = 'block';
+    }
+    this.deps.notify(m.kind === 'launcher'
+      ? 'Roof launcher: hold left click on an enemy jet to lock, release to fire. E to get off.'
+      : 'Roof machine gun: hold left click to fire. E to get off.');
+    return true;
+  }
+
+  // silent: leave the gun where it is without moving the rider (on death, or leaving the dogfight)
+  dismount(silent) {
+    const s = this.roofSeat;
+    if (!s) return;
+    this.roofSeat = null;
+    this.stingerHeld = false;
+    this.stingerWasHeld = false;
+    this.stingerLock = null;
+    if (s.kind === 'launcher') {
+      if (this.deps.writeStinger) this.deps.writeStinger(null);
+      if (this.stingerHud) this.stingerHud.style.display = 'none';
+    }
+    if (!silent && this.deps.onExit) this.deps.onExit({ x: s.sx, y: ROOF_Y, z: s.sz });
+  }
+
+  stepMount(dt, aim) {
+    const s = this.roofSeat;
+    s.yaw = aim.yaw;
+    s.pitch = Math.max(-1.3, Math.min(1.3, aim.pitch));
+    const eye = { x: s.sx, y: ROOF_Y + 1.6, z: s.sz };
+    const a = { yaw: s.yaw, pitch: s.pitch };
+    if (s.kind === 'launcher') {
+      this.updateStinger(dt, a, eye);
+    } else {
+      s.cool = Math.max(0, s.cool - dt);
+      if (this.stingerHeld && s.cool <= 0) {
+        this.fireTurret(eye, aimDir(a));
+        s.cool = TURRET_RATE;
+      }
+    }
+    return { x: s.sx, y: ROOF_Y + 1.6, z: s.sz, yaw: s.yaw, pitch: s.pitch };
+  }
+
+  // Hitscan along the gun's aim: the nearest enemy pilot or foot player in the line of fire
+  fireTurret(eye, fwd) {
+    const me = this.deps.getTeam && this.deps.getTeam();
+    const cands = [];
+    const inJet = new Set();
+    for (const p of this.deps.getPilots()) {
+      if (!p.vehicle || !p.veh) continue;
+      inJet.add(p.id);
+      if (p.team !== me) cands.push({ id: p.id, c: { x: p.veh.x, y: p.veh.y + 1, z: p.veh.z }, r: 4 });
+    }
+    for (const t of this.deps.getTargets()) {
+      if (inJet.has(t.id)) continue;
+      cands.push({ id: t.id, c: { x: t.pos.x, y: t.pos.y + 1, z: t.pos.z }, r: 1 });
+    }
+    let best = null;
+    for (const t of cands) {
+      const dx = t.c.x - eye.x, dy = t.c.y - eye.y, dz = t.c.z - eye.z;
+      const along = dx * fwd.x + dy * fwd.y + dz * fwd.z;
+      if (along < 1 || along > TURRET_RANGE || (best && along >= best.along)) continue;
+      const px = dx - fwd.x * along, py = dy - fwd.y * along, pz = dz - fwd.z * along;
+      if (Math.hypot(px, py, pz) > t.r) continue;
+      if (!this.lineClear(eye, t.c)) continue;
+      best = { id: t.id, along };
+    }
+    if (best && this.deps.sendHit) this.deps.sendHit(best.id, TURRET_DAMAGE, 'Turret');
+    this.roofSeat.fireAt = this.nowMs();
+  }
+
+  // What this client shares about its rider on a gun, read by the other players
+  netState() {
+    const s = this.roofSeat;
+    return {
+      chute: !!this.chute,
+      mount: s ? { id: s.id, yaw: r2(s.yaw), pitch: r2(s.pitch), fireAt: s.fireAt || 0 } : null
+    };
+  }
+
+  // Runs every frame in the dogfight: the unpiloted jets, and the guns' aim for everyone
+  updateRoof(delta, aim) {
+    const dt = Math.min(delta, 0.05);
+    this.lastAim = aim;
+    this.stepRunaway(dt);
+    this.updateMounts(dt);
+  }
+
+  updateMounts(dt) {
+    if (!this.enabled) return;
+    if (!this.roofGroup) this.ensureRoofKit();
+    const remote = this.deps.getMountStates ? this.deps.getMountStates() : [];
+    const now = this.nowMs();
+    for (const m of this.mountMeshes) {
+      let yaw = 0;
+      let pitch = m.def.kind === 'launcher' ? 0.35 : 0;
+      let fireAt = 0;
+      if (this.roofSeat && this.roofSeat.id === m.def.id) {
+        yaw = this.roofSeat.yaw;
+        pitch = this.roofSeat.pitch;
+        fireAt = this.roofSeat.fireAt;
+      } else {
+        const r = remote.find((q) => q.id === m.def.id);
+        if (r) { yaw = r.yaw; pitch = r.pitch; fireAt = r.fireAt; }
+      }
+      const k = Math.min(1, dt * 12);
+      m.yaw += Math.atan2(Math.sin(yaw - m.yaw), Math.cos(yaw - m.yaw)) * k;
+      m.pitch += (pitch - m.pitch) * k;
+      m.head.rotation.set(m.pitch, m.yaw, 0, 'YXZ');
+      m.flash.visible = fireAt > 0 && now - fireAt < 150;
+    }
+  }
+
+  ensureRoofKit() {
+    if (this.roofGroup) return;
+    this.roofGroup = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a404c, roughness: 0.6, metalness: 0.4 });
+    const rail = new THREE.BoxGeometry(0.1, ROOF_Y, 0.1);
+    const rung = new THREE.BoxGeometry(0.08, 0.08, 0.7);
+    for (const g of GARAGES) {
+      const L = ladderOf(g);
+      for (const dz of [-0.3, 0.3]) {
+        const r = new THREE.Mesh(rail, steel);
+        r.position.set(L.ladderX, ROOF_Y / 2, L.z + dz);
+        this.roofGroup.add(r);
+      }
+      for (let y = 0.5; y < ROOF_Y; y += 0.5) {
+        const r = new THREE.Mesh(rung, steel);
+        r.position.set(L.ladderX, y, L.z);
+        this.roofGroup.add(r);
+      }
+    }
+    this.mountMeshes = MOUNTS.map((def) => this.makeMount(def, steel));
+    this.scene.add(this.roofGroup);
+  }
+
+  makeMount(def, steel) {
+    const g = new THREE.Group();
+    const accent = new THREE.MeshBasicMaterial({ color: TEAM_TRIM[def.team] });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 0.8, 12), steel);
+    base.position.y = 0.4;
+    const head = new THREE.Group();
+    head.position.y = 1.0;
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+    flash.visible = false;
+    if (def.kind === 'mg') {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.9), steel);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8), steel);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.z = -1.2;
+      flash.position.z = -2.05;
+      head.add(body, barrel, flash);
+    } else {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2.0, 10), steel);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.z = -1.0;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.5), accent);
+      band.position.y = 0.0;
+      flash.position.z = -2.1;
+      head.add(tube, band, flash);
+    }
+    g.add(base, head);
+    g.position.set(def.x, def.y, def.z);
+    this.roofGroup.add(g);
+    return { def, head, flash, yaw: 0, pitch: 0 };
+  }
+
+  destroyRoofKit() {
+    if (this.roofGroup) this.scene.remove(this.roofGroup);
+    this.roofGroup = null;
+    this.mountMeshes = null;
+  }
+
+  // The camera is taken over by the parachute, the ladder or a roof gun
+  outdoorActive() {
+    return !!(this.chute || this.climb || this.roofSeat);
+  }
+
+  updateOutdoor(delta, input, aim) {
+    const dt = Math.min(delta, 0.05);
+    if (this.chute) return this.stepChute(dt, input, aim);
+    if (this.climb) return this.stepClimb(dt, aim);
+    if (this.roofSeat) return this.stepMount(dt, aim);
+    return null;
   }
 
   // ---------- HUD ----------

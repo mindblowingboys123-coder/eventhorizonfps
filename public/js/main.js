@@ -110,6 +110,8 @@ class EventHorizonGame {
       spawnVehicle: (kind, team, slot) => this.multiplayer.spawnDogfightVehicle(kind, team, slot),
       getParked: () => this.multiplayer.getParked(),
       park: (id, st) => this.multiplayer.parkVehicle(id, st),
+      unpark: (id) => this.multiplayer.unparkVehicle(id),
+      getMountStates: () => this.multiplayer.getMountStates(),
       getUid: () => this.multiplayer.myUid,
       isSandHeld: () => this.weapons.sandHeld,
       setSandHeld: (on) => this.weapons.setHeld(on),
@@ -451,7 +453,7 @@ class EventHorizonGame {
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0 && this.controls.isLocked && !this.isDead) {
-        if (this.dogfight.holding && !this.dogfight.active) this.dogfight.setTrigger(true);
+        if ((this.dogfight.holding || this.dogfight.roofSeat) && !this.dogfight.active) this.dogfight.setTrigger(true);
         else this.triggerPlayerShoot();
       }
     });
@@ -1420,10 +1422,18 @@ class EventHorizonGame {
       this.multiplayer.vehicleInfo = null;
       this.multiplayer.vehicleVeh = null;
     }
-    if (!inDog) return;
+    if (!inDog) {
+      this.multiplayer.mountInfo = null;
+      this.multiplayer.chuteInfo = null;
+      return;
+    }
     if (this.maps.skyDome) this.maps.skyDome.position.copy(this.camera.position);
     this.dogfight.setSpawned(this.multiplayer.getSpawnedVehicles());
     this.dogfight.updateMissiles(delta);
+    this.dogfight.updateRoof(delta, { yaw: this.controls.yaw, pitch: this.controls.pitch });
+    const net = this.dogfight.netState();
+    this.multiplayer.chuteInfo = net.chute;
+    this.multiplayer.mountInfo = net.mount;
     this.dogfight.updateVisuals();
     const t = performance.now();
     if (t - (this.dogTickAt || 0) > 1000) {
@@ -1431,6 +1441,19 @@ class EventHorizonGame {
       this.multiplayer.tickDogfight();
       this.dogfight.updateScore(this.multiplayer.score, this.multiplayer.round, this.multiplayer.now(), this.multiplayer.team);
     }
+  }
+
+  // Parachuting, climbing a garage ladder or manning a roof gun: the camera follows that instead of the controller
+  updateOutdoorView(delta) {
+    const cam = this.dogfight.updateOutdoor(delta, {
+      forward: this.controls.moveForward,
+      back: this.controls.moveBackward,
+      left: this.controls.moveLeft,
+      right: this.controls.moveRight
+    }, { yaw: this.controls.yaw, pitch: this.controls.pitch });
+    if (!cam) return;
+    this.camera.position.set(cam.x, cam.y, cam.z);
+    this.camera.rotation.set(cam.pitch, cam.yaw, 0, 'YXZ');
   }
 
   // Flying the jet or driving / riding the garage car: the camera sits in the vehicle
@@ -1631,6 +1654,8 @@ class EventHorizonGame {
         this.updateCarView(delta);
       } else if (this.dogfight.active) {
         this.updateDogfightView(delta);
+      } else if (this.dogfight.outdoorActive()) {
+        this.updateOutdoorView(delta);
       } else if (this.strike) {
         this.updateStrikeView();
       } else {

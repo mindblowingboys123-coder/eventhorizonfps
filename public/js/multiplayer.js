@@ -3,7 +3,7 @@
 // Uses the same Firebase connection as auth.js (window.firebase), so no extra setup
 // besides databaseURL in firebase-config.js. Same public API and event names as before.
 import * as THREE from 'three';
-import { SPAWN_LIMIT, VEHICLE_DAMAGE_SCALE } from './dogfight.js';
+import { SPAWN_LIMIT, VEHICLE_DAMAGE_SCALE, makeCanopy } from './dogfight.js';
 
 const ROOMS = {
   'world-hub':     { name: 'Event Horizon - World Server (Global)', map: 'singularity' },
@@ -580,8 +580,14 @@ export class MultiplayerClient {
   parkVehicle(id, st) {
     if (this.currentRoom !== 'dogfight' || !this.db) return;
     this.db.ref(`rooms/dogfight/parked/${id}`)
-      .set({ x: st.x, y: st.y, z: st.z, hYaw: st.hYaw, hPitch: st.hPitch, tYaw: st.tYaw, t: this.now() })
+      .set({ x: st.x, y: st.y, z: st.z, hYaw: st.hYaw, hPitch: st.hPitch, tYaw: st.tYaw, runaway: !!st.runaway, t: this.now() })
       .catch((e) => console.warn('Vehicle not parked', e));
+  }
+
+  // A jet with no pilot is gone once it crashes: remove its parked record
+  unparkVehicle(id) {
+    if (this.currentRoom !== 'dogfight' || !this.db || !id) return;
+    this.db.ref(`rooms/dogfight/parked/${id}`).remove().catch((e) => console.warn('Vehicle not removed', e));
   }
 
   // Adds one jet or garage car at a spawn slot, if the round's limit allows it
@@ -695,7 +701,9 @@ export class MultiplayerClient {
       dead: !!this.dead,
       team: this.team || null,
       vehicle: this.vehicleInfo || null,
-      veh: this.vehicleVeh || null
+      veh: this.vehicleVeh || null,
+      chute: !!this.chuteInfo,
+      mount: this.mountInfo || null
     });
   }
 
@@ -847,7 +855,10 @@ export class MultiplayerClient {
       cloaked: !!data.cloaked,
       team: data.team || null,
       vehicle: data.vehicle || null,
-      veh: data.veh || null
+      veh: data.veh || null,
+      chute: !!data.chute,
+      mount: data.mount || null,
+      canopy: null
     };
   }
 
@@ -871,6 +882,8 @@ export class MultiplayerClient {
     if (d.team !== undefined) rp.team = d.team || null;
     if (d.vehicle !== undefined) rp.vehicle = d.vehicle || null;
     if (d.veh !== undefined) rp.veh = d.veh || null;
+    if (d.chute !== undefined) rp.chute = !!d.chute;
+    if (d.mount !== undefined) rp.mount = d.mount || null;
     rp.isMoving = !!d.isMoving;
     if (d.health !== undefined) rp.health = num(d.health, rp.health);
     if (d.dead !== undefined) rp.dead = !!d.dead;
@@ -885,6 +898,7 @@ export class MultiplayerClient {
   removeRemotePlayer(id) {
     if (this.otherPlayers[id]) {
       this.scene.remove(this.otherPlayers[id].model);
+      if (this.otherPlayers[id].canopy) this.scene.remove(this.otherPlayers[id].canopy);
       delete this.otherPlayers[id];
     }
   }
@@ -892,6 +906,7 @@ export class MultiplayerClient {
   clearAllRemotePlayers() {
     for (const id in this.otherPlayers) {
       this.scene.remove(this.otherPlayers[id].model);
+      if (this.otherPlayers[id].canopy) this.scene.remove(this.otherPlayers[id].canopy);
     }
     this.otherPlayers = {};
   }
@@ -902,7 +917,27 @@ export class MultiplayerClient {
       rp.model.position.lerp(rp.targetPos, Math.min(1, delta * 15));
       rp.model.rotation.y += (rp.targetRot - rp.model.rotation.y) * Math.min(1, delta * 12);
       this.skins.animateModel(rp.model, delta, rp.isMoving);
+      this.updateCanopy(rp);
     }
+  }
+
+  // A parachuting player's canopy, drawn above them for everyone
+  updateCanopy(rp) {
+    if (rp.chute && !rp.canopy) {
+      rp.canopy = makeCanopy();
+      this.scene.add(rp.canopy);
+    }
+    if (rp.canopy) {
+      rp.canopy.visible = !!rp.chute;
+      rp.canopy.position.set(rp.model.position.x, rp.model.position.y + 3.2, rp.model.position.z);
+    }
+  }
+
+  // Who is manning a roof gun, and where it is aimed
+  getMountStates() {
+    return Object.values(this.otherPlayers)
+      .filter((p) => p.mount && p.mount.id)
+      .map((p) => ({ id: p.mount.id, yaw: num(p.mount.yaw), pitch: num(p.mount.pitch), fireAt: num(p.mount.fireAt) }));
   }
 
   getRemotePlayerMeshes() {
