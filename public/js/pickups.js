@@ -17,6 +17,7 @@ export class PickupManager {
     this.builtFor = null;
     this.group = null;
     this.packs = [];
+    this.ray = new THREE.Raycaster();
   }
 
   // Called every frame in the game. feet: where the player stands. ready: false while dead, in a vehicle, or in a menu.
@@ -37,7 +38,7 @@ export class PickupManager {
       }
       p.body.rotation.y += delta * 1.5;
       p.body.position.y = 0.55 + Math.sin(now * 0.003 + p.phase) * 0.08;
-      if (ready && Math.hypot(feet.x - p.x, feet.z - p.z) <= PACK_RADIUS && Math.abs(feet.y - 0) < 2.5) {
+      if (ready && Math.hypot(feet.x - p.x, feet.z - p.z) <= PACK_RADIUS && Math.abs(feet.y - p.y) < 2.5) {
         this.take(p, now);
       }
     }
@@ -69,18 +70,38 @@ export class PickupManager {
     for (const c of centres) {
       for (const kind of ['ammo', 'health']) {
         for (let i = 0; i < PER_SPAWN; i++) {
-          for (let tries = 0; tries < 40; tries++) {
+          for (let tries = 0; tries < 80; tries++) {
             const a = Math.random() * Math.PI * 2;
-            const r = 10 + Math.random() * 30;
+            const r = 6 + Math.random() * 24;
             const x = c.x + Math.cos(a) * r;
             const z = c.z + Math.sin(a) * r;
-            if (!this.clear(x, z)) continue;
-            this.addPack(kind, x, z);
+            const y = this.groundAt(x, z);
+            if (y === null || !this.clear(x, z)) continue;
+            this.addPack(kind, x, z, y);
             break;
           }
         }
       }
     }
+  }
+
+  // Height of the walkable ground under (x, z): cast down onto the map and take the first thing hit.
+  // Null when that is not ground (off the edge of the map, or a roof or platform above).
+  groundAt(x, z) {
+    const mg = this.deps.maps.currentMapGroup;
+    if (!mg) return null;
+    this.ray.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
+    this.ray.far = 160;
+    for (const h of this.ray.intersectObject(mg, true)) {
+      if (this.inPackGroup(h.object)) continue;
+      return h.point.y <= 1.5 ? h.point.y : null;
+    }
+    return null;
+  }
+
+  inPackGroup(o) {
+    for (let n = o; n; n = n.parent) if (n === this.group) return true;
+    return false;
   }
 
   // True when nothing solid stands on the ground at (x, z)
@@ -92,7 +113,7 @@ export class PickupManager {
     return true;
   }
 
-  addPack(kind, x, z) {
+  addPack(kind, x, z, y) {
     const body = new THREE.Group();
     const mesh = new THREE.Group();
     if (kind === 'ammo') {
@@ -111,8 +132,8 @@ export class PickupManager {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
     mesh.add(body, ring);
-    mesh.position.set(x, 0, z);
+    mesh.position.set(x, y, z);
     this.group.add(mesh);
-    this.packs.push({ kind, x, z, mesh, body, taken: false, backAt: 0, phase: Math.random() * 6 });
+    this.packs.push({ kind, x, y, z, mesh, body, taken: false, backAt: 0, phase: Math.random() * 6 });
   }
 }
