@@ -382,6 +382,14 @@ export class DogfightManager {
     const missile = new THREE.MeshStandardMaterial({ color: 0xdfe6ef, roughness: 0.4 });
     const warhead = new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0x551010, roughness: 0.5 });
 
+    // The pilot's control handle, in front of the seat and above the canopy, so it shows from behind
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.55, 8), dark);
+    stick.position.set(0, 1.45, -1.3);
+    stick.rotation.x = -0.35;
+    const grip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), dark);
+    grip.position.set(0, 1.75, -1.2);
+    g.add(stick, grip);
+
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.35, 7, 12), skin);
     body.rotation.x = Math.PI / 2;
     body.position.y = 1.0;

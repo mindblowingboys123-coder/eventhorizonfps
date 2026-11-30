@@ -1450,12 +1450,15 @@ class EventHorizonGame {
     if (!inDog) {
       this.multiplayer.mountInfo = null;
       this.multiplayer.chuteInfo = null;
+      this.weapons.viewmodelRoot.visible = true;
       return;
     }
     if (this.maps.skyDome) this.maps.skyDome.position.copy(this.camera.position);
     this.dogfight.setSpawned(this.multiplayer.getSpawnedVehicles());
     this.dogfight.updateMissiles(delta);
     this.dogfight.updateRoof(delta, { yaw: this.controls.yaw, pitch: this.controls.pitch });
+    // In a vehicle, on a roof gun or under a parachute, the hands hold the vehicle's controls, not a gun
+    this.weapons.viewmodelRoot.visible = !(this.dogfight.active || this.dogfight.roofSeat || this.dogfight.chute);
     const net = this.dogfight.netState();
     this.multiplayer.chuteInfo = net.chute;
     this.multiplayer.mountInfo = net.mount;
