@@ -66,6 +66,9 @@ const GARAGES = [
   { team: 'blue', x: 150, z: 0, side: -1 }
 ];
 
+// Jets and garage cars are seen from behind (third person). Set to false for the cockpit view.
+const THIRD_PERSON = true;
+
 const STINGERS = [
   { team: 'red', x: -141, y: 0, z: -9 },
   { team: 'blue', x: 141, y: 0, z: -9 }
@@ -313,6 +316,7 @@ export class DogfightManager {
   // which: 'jet', 'car' or null. The trim takes your team's colour.
   showCockpit(which) {
     if (!this.cockpits) return;
+    if (THIRD_PERSON) which = null;
     this.cockpits.jet.visible = which === 'jet';
     this.cockpits.car.visible = which === 'car';
     const team = this.deps.getTeam && this.deps.getTeam();
@@ -536,7 +540,7 @@ export class DogfightManager {
         : (occ[id] && occ[id].state) || this.parkedFor(id) || { x: dock.x, y: dock.y, z: dock.z, hYaw: dock.hYaw, hPitch: 0, tYaw: 0 };
       v.position.set(st.x, st.y, st.z);
       v.rotation.set(def.kind === 'jet' ? (st.hPitch || 0) : 0, st.hYaw || 0, 0, 'YXZ');
-      v.visible = !mine;
+      v.visible = !mine || THIRD_PERSON;
       if (v.userData.turret) v.userData.turret.rotation.y = st.tYaw || 0;
     }
   }
@@ -1411,14 +1415,24 @@ export class DogfightManager {
     this.updateHud();
 
     // Camera
-    if (kind === 'jet') {
-      return { x: this.x, y: this.y + JET_EYE, z: this.z, yaw: this.hYaw, pitch: this.hPitch };
+    if (!THIRD_PERSON) {
+      if (kind === 'jet') return { x: this.x, y: this.y + JET_EYE, z: this.z, yaw: this.hYaw, pitch: this.hPitch };
+      if (pilot) return { x: this.x, y: this.y + CAR_EYE, z: this.z, yaw: aim.yaw, pitch: aim.pitch };
+      const off = SEAT_OFFSETS[this.seat] || [0, 0];
+      return { x: this.x + off[0], y: this.y + CAR_EYE - 0.3, z: this.z + off[1], yaw: aim.yaw, pitch: aim.pitch };
     }
-    if (pilot) {
-      return { x: this.x, y: this.y + CAR_EYE, z: this.z, yaw: aim.yaw, pitch: aim.pitch };
-    }
-    const off = SEAT_OFFSETS[this.seat] || [0, 0];
-    return { x: this.x + off[0], y: this.y + CAR_EYE - 0.3, z: this.z + off[1], yaw: aim.yaw, pitch: aim.pitch };
+    // Third person: the camera sits behind the vehicle, along the way the pilot is looking
+    const a = kind === 'jet' && pilot ? { yaw: this.hYaw, pitch: this.hPitch } : aim;
+    const dist = kind === 'jet' ? 22 : 9;
+    const cp = Math.cos(a.pitch);
+    const fx = -Math.sin(a.yaw) * cp, fy = Math.sin(a.pitch), fz = -Math.cos(a.yaw) * cp;
+    return {
+      x: this.x - fx * dist,
+      y: Math.max(this.y + 1, this.y + 3 - fy * dist),
+      z: this.z - fz * dist,
+      yaw: a.yaw,
+      pitch: a.pitch
+    };
   }
 
   // True when the jet's body (nose, tail and wing tips) would be inside a structure at (x, y, z).
