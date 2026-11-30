@@ -702,7 +702,7 @@ export class MultiplayerClient {
       team: this.team || null,
       vehicle: this.vehicleInfo || null,
       veh: this.vehicleVeh || null,
-      chute: !!this.chuteInfo,
+      chute: this.chuteInfo || null,
       mount: this.mountInfo || null
     });
   }
@@ -856,7 +856,7 @@ export class MultiplayerClient {
       team: data.team || null,
       vehicle: data.vehicle || null,
       veh: data.veh || null,
-      chute: !!data.chute,
+      chute: data.chute || null,
       mount: data.mount || null,
       canopy: null
     };
@@ -882,7 +882,7 @@ export class MultiplayerClient {
     if (d.team !== undefined) rp.team = d.team || null;
     if (d.vehicle !== undefined) rp.vehicle = d.vehicle || null;
     if (d.veh !== undefined) rp.veh = d.veh || null;
-    if (d.chute !== undefined) rp.chute = !!d.chute;
+    if (d.chute !== undefined) rp.chute = d.chute || null;
     if (d.mount !== undefined) rp.mount = d.mount || null;
     rp.isMoving = !!d.isMoving;
     if (d.health !== undefined) rp.health = num(d.health, rp.health);
@@ -928,7 +928,7 @@ export class MultiplayerClient {
       this.scene.add(rp.canopy);
     }
     if (rp.canopy) {
-      rp.canopy.visible = !!rp.chute;
+      rp.canopy.visible = rp.chute === 'open';
       rp.canopy.position.set(rp.model.position.x, rp.model.position.y + 3.2, rp.model.position.z);
     }
   }

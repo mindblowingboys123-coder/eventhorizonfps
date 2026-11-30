@@ -53,7 +53,8 @@ const CRASH_KILL = 90;          // m/s: hits from here kill the pilot
 // Stinger stations, one inside each garage at the back. Walk up and press H to man one.
 // Bail-out, parachute, garage ladders and roof guns
 const BAIL_MIN = 20;            // m: bail-out is refused below this height
-const CHUTE_FALL = 6;           // m/s the canopy sinks
+const CHUTE_OPEN_FALL = 14;    // m/s sinking with the canopy open (V toggles it)
+const CHUTE_FREE_FALL = 45;    // m/s diving with the canopy closed
 const RUNAWAY_PITCH = -0.3;     // radians: a jet with no pilot nose-dives
 const ROOF_Y = 10.6;            // top of a garage roof
 const LADDER_TIME = 2;          // seconds to climb the garage ladder
@@ -1279,6 +1280,7 @@ export class DogfightManager {
 
   toggleBoard(camPos, team) {
     if (!this.enabled) return false;
+    if (this.chute) { this.toggleCanopy(); return false; }
     if (this.holding) {
       this.deps.notify('Put the stinger back on the rack (H) first.');
       return false;
@@ -1557,7 +1559,7 @@ export class DogfightManager {
     }
     this.runaway = { id: this.vehicleId, x: this.x, y: this.y, z: this.z, yaw: this.hYaw, speed: Math.max(40, this.speed), pubAt: 0 };
     this.publishRunaway();
-    this.chute = { x: this.x, y: this.y, z: this.z };
+    this.chute = { x: this.x, y: this.y, z: this.z, open: true };
     this.chuteMesh = makeCanopy();
     this.chuteMesh.position.set(this.x, this.y + 3.2, this.z);
     this.scene.add(this.chuteMesh);
@@ -1567,7 +1569,7 @@ export class DogfightManager {
     this.veh = null;
     this.setHud(false);
     this.showCockpit(null);
-    this.deps.notify('Bailed out. A and D steer, W and S glide.');
+    this.deps.notify('Bailed out. A and D steer, W and S glide. V closes the canopy to dive faster.');
     return true;
   }
 
@@ -1605,19 +1607,30 @@ export class DogfightManager {
     const c = this.chute;
     const fx = -Math.sin(aim.yaw), fz = -Math.cos(aim.yaw);
     const rx = Math.cos(aim.yaw), rz = -Math.sin(aim.yaw);
-    const glide = (input.forward ? 4 : 0) - (input.back ? 2 : 0);
-    const side = (input.right ? 3 : 0) - (input.left ? 3 : 0);
+    // Canopy open: a slow glide you can steer. Canopy closed: a fast dive, no steering.
+    const glide = c.open ? (input.forward ? 4 : 0) - (input.back ? 2 : 0) : 0;
+    const side = c.open ? (input.right ? 3 : 0) - (input.left ? 3 : 0) : 0;
     c.x += (fx * glide + rx * side) * dt;
     c.z += (fz * glide + rz * side) * dt;
-    c.y -= CHUTE_FALL * dt;
+    c.y -= (c.open ? CHUTE_OPEN_FALL : CHUTE_FREE_FALL) * dt;
     if (c.y <= 0) {
       this.endChute();
       this.deps.onExit({ x: c.x, y: 0, z: c.z });
       this.deps.notify('Landed.');
       return null;
     }
-    if (this.chuteMesh) this.chuteMesh.position.set(c.x, c.y + 3.2, c.z);
+    if (this.chuteMesh) {
+      this.chuteMesh.position.set(c.x, c.y + 3.2, c.z);
+      this.chuteMesh.visible = c.open;
+    }
     return { x: c.x, y: c.y + 1.6, z: c.z, yaw: aim.yaw, pitch: aim.pitch };
+  }
+
+  // V while under the chute: open or close the canopy
+  toggleCanopy() {
+    if (!this.chute) return;
+    this.chute.open = !this.chute.open;
+    this.deps.notify(this.chute.open ? 'Canopy open: slow glide.' : 'Canopy closed: diving fast.');
   }
 
   endChute() {
@@ -1763,7 +1776,7 @@ export class DogfightManager {
   netState() {
     const s = this.roofSeat;
     return {
-      chute: !!this.chute,
+      chute: this.chute ? (this.chute.open ? 'open' : 'free') : null,
       mount: s ? { id: s.id, yaw: r2(s.yaw), pitch: r2(s.pitch), fireAt: s.fireAt || 0 } : null
     };
   }
