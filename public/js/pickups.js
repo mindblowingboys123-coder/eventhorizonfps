@@ -1,0 +1,118 @@
+// Ammo and health packs scattered around each map. Walk over one to take it; it comes back after a while.
+// Packs are per player: each player finds and takes their own, so they are not shared over the network.
+
+import * as THREE from 'three';
+
+const PACK_RADIUS = 1.6;   // metres from your feet
+const RESPAWN_MS = 45000;  // a taken pack comes back after this long
+const PER_SPAWN = 2;       // of each kind, placed around every spawn point
+const HEALTH_GIVEN = 40;   // health a health pack restores (up to the maximum)
+const AMMO_MAGS = 2;       // magazines of reserve ammo each ammo pack gives, for every weapon that uses reserve ammo
+const SKIP_MAPS = ['dogfight']; // the dogfight server has its own pickups (the garages and sand buckets)
+
+export class PickupManager {
+  // deps: { maps, onHealth(amount), onAmmo(), notify(text) }
+  constructor(deps) {
+    this.deps = deps;
+    this.builtFor = null;
+    this.group = null;
+    this.packs = [];
+  }
+
+  // Called every frame in the game. feet: where the player stands. ready: false while dead, in a vehicle, or in a menu.
+  update(delta, feet, ready) {
+    const maps = this.deps.maps;
+    const mg = maps.currentMapGroup;
+    if (!mg) return;
+    if (this.builtFor !== mg) this.build(mg);
+    const now = performance.now();
+    for (const p of this.packs) {
+      if (p.taken) {
+        if (now >= p.backAt) {
+          p.taken = false;
+          p.mesh.visible = true;
+        } else {
+          continue;
+        }
+      }
+      p.body.rotation.y += delta * 1.5;
+      p.body.position.y = 0.55 + Math.sin(now * 0.003 + p.phase) * 0.08;
+      if (ready && Math.hypot(feet.x - p.x, feet.z - p.z) <= PACK_RADIUS && Math.abs(feet.y - 0) < 2.5) {
+        this.take(p, now);
+      }
+    }
+  }
+
+  take(p, now) {
+    p.taken = true;
+    p.mesh.visible = false;
+    p.backAt = now + RESPAWN_MS;
+    if (p.kind === 'health') {
+      this.deps.onHealth(HEALTH_GIVEN);
+      this.deps.notify('Health pack +' + HEALTH_GIVEN);
+    } else {
+      this.deps.onAmmo();
+      this.deps.notify('Ammo pack: +' + AMMO_MAGS + ' magazines');
+    }
+  }
+
+  // Places packs around the map's spawn points, keeping off walls and other solid boxes
+  build(mg) {
+    this.builtFor = mg;
+    this.packs = [];
+    this.group = new THREE.Group();
+    mg.add(this.group);
+    const maps = this.deps.maps;
+    if (SKIP_MAPS.includes(maps.currentMapId)) return;
+    const spawns = (maps.currentSpawns || []).filter((s) => s && typeof s.x === 'number');
+    const centres = spawns.length ? spawns : [{ x: 0, z: 0 }];
+    for (const c of centres) {
+      for (const kind of ['ammo', 'health']) {
+        for (let i = 0; i < PER_SPAWN; i++) {
+          for (let tries = 0; tries < 40; tries++) {
+            const a = Math.random() * Math.PI * 2;
+            const r = 10 + Math.random() * 30;
+            const x = c.x + Math.cos(a) * r;
+            const z = c.z + Math.sin(a) * r;
+            if (!this.clear(x, z)) continue;
+            this.addPack(kind, x, z);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // True when nothing solid stands on the ground at (x, z)
+  clear(x, z) {
+    for (const b of this.deps.maps.colliders || []) {
+      if (b.max.y <= 0.5) continue; // the floor
+      if (x > b.min.x - 2 && x < b.max.x + 2 && z > b.min.z - 2 && z < b.max.z + 2) return false;
+    }
+    return true;
+  }
+
+  addPack(kind, x, z) {
+    const body = new THREE.Group();
+    const mesh = new THREE.Group();
+    if (kind === 'ammo') {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x7a5a2a, roughness: 0.7 }));
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.1, 0.52), new THREE.MeshBasicMaterial({ color: 0xffb000 }));
+      body.add(crate, stripe);
+    } else {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.5 }));
+      const red1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.52), new THREE.MeshBasicMaterial({ color: 0xff2b2b }));
+      const red2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.52), new THREE.MeshBasicMaterial({ color: 0xff2b2b }));
+      body.add(box, red1, red2);
+    }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.85, 24), new THREE.MeshBasicMaterial({
+      color: kind === 'ammo' ? 0xffb000 : 0x35ff8c, side: THREE.DoubleSide, transparent: true, opacity: 0.7
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    mesh.add(body, ring);
+    mesh.position.set(x, 0, z);
+    this.group.add(mesh);
+    this.packs.push({ kind, x, z, mesh, body, taken: false, backAt: 0, phase: Math.random() * 6 });
+  }
+}

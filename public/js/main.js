@@ -6,6 +6,7 @@ import { FPSControls } from './controls.js';
 import { WeaponManager } from './weapons.js';
 import { SkinManager } from './skins.js';
 import { MapManager, pickSafeSpawn } from './maps.js';
+import { PickupManager } from './pickups.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { MultiplayerClient } from './multiplayer.js';
@@ -97,6 +98,12 @@ class EventHorizonGame {
     this.controls = new FPSControls(this.camera, this.canvas, this.sound, this.auth);
     this.weapons = new WeaponManager(this.camera, this.scene, this.sound, this.auth);
     this.maps = new MapManager(this.scene);
+    this.pickups = new PickupManager({
+      maps: this.maps,
+      onHealth: (n) => this.healPlayer(n),
+      onAmmo: () => this.refillAmmo(),
+      notify: (t) => this.ui.addChatMessage('PICKUP', t, true)
+    });
     this.enemies = new EnemyManager(this.scene, this.sound);
     this.story = new StoryCampaign(this.scene, this.enemies, this.maps, this.sound, this.auth);
     this.multiplayer = new MultiplayerClient(this.scene, this.skins, this.weapons, this.sound);
@@ -1254,6 +1261,24 @@ class EventHorizonGame {
     }
   }
 
+  // Health pack: restores health up to the maximum (in a multiplayer room the server keeps the figure too)
+  healPlayer(amount) {
+    if (this.isDead) return;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    if (this.gameState === 'MULTIPLAYER') this.multiplayer.vitals.health = this.health;
+    this.ui.updateVitals(this.health, this.maxHealth, this.shield, this.maxShield);
+  }
+
+  // Ammo pack: two magazines of reserve ammo for every weapon that uses reserve ammo
+  refillAmmo() {
+    for (const w of Object.values(this.weapons.weapons)) {
+      if (w.id === 'blaster' || w.reserve === undefined) continue;
+      w.reserve += w.magSize * 2;
+    }
+    const w = this.weapons.getActiveWeapon();
+    if (w) window.dispatchEvent(new CustomEvent('ammo_updated', { detail: { current: w.currentMag, reserve: w.reserve } }));
+  }
+
   pickRespawnPoint() {
     const foes = this.multiplayer.getRemotePlayerMeshes().map((p) => p.mesh.position);
     return pickSafeSpawn(this.maps.currentSpawns, foes);
@@ -1667,6 +1692,8 @@ class EventHorizonGame {
       this.weapons.update(delta, isMoving, this.controls.isSprinting);
       this.updateGunHUD();
       this.maps.update(delta, this.camera.position);
+      this.pickups.update(delta, { x: this.camera.position.x, y: this.camera.position.y - 1.6, z: this.camera.position.z },
+        !this.isDead && !this.dogfight.active && !this.gadgets.car && !this.strike);
 
       // Radar rendering
       const radarTargets = [];
