@@ -81,6 +81,9 @@ export class MapManager {
       case 'dogfight':
         spawnPoints = this.buildDogfight(mapGroup);
         break;
+      case 'twin':
+        spawnPoints = this.buildTwinHalls(mapGroup);
+        break;
       case 'singularity':
       default:
         spawnPoints = this.buildSingularityCore(mapGroup);
@@ -532,6 +535,27 @@ export class MapManager {
   // ========================================================
   // 6. HALO CITY (buildings on both banks, a shallow river through the middle)
   // ========================================================
+  // TWIN HALLS: a flat plain with a two-storey building on each side (rooms, a door and stairs further back),
+  // and four small huts around them
+  buildTwinHalls(group) {
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x3a3f55, roughness: 0.8, metalness: 0.1 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a3146, roughness: 0.5, metalness: 0.5 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x4b5573, roughness: 0.6, metalness: 0.4 });
+    const neonMat = new THREE.MeshBasicMaterial({ color: 0x9d4edd });
+    this.createPlatform(group, 0, -0.5, 0, 260, 1, 200, groundMat);
+    this.buildHaloBuilding(group, -40, 0, 1, 10, wallMat, neonMat, roofMat, 0);
+    this.buildHaloBuilding(group, 40, 0, 1, 10, wallMat, neonMat, roofMat, 0);
+    for (const [x, z] of [[-75, -40], [-75, 40], [75, -40], [75, 40]]) {
+      this.buildHollowRoom(group, { x, z, w: 10, d: 10, h: 5, baseY: 0, facing: 1, wallMat, roofMat, doorW: 3 });
+    }
+    return [
+      new THREE.Vector3(-95, 1, 0),
+      new THREE.Vector3(95, 1, 0),
+      new THREE.Vector3(-95, 1, -20),
+      new THREE.Vector3(95, 1, 20)
+    ];
+  }
+
   buildHaloCity(group) {
     this.addStarfield(group, 1500, 0xc8b8ff);
 

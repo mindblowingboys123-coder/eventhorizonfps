@@ -4,6 +4,7 @@
 // besides databaseURL in firebase-config.js. Same public API and event names as before.
 import * as THREE from 'three';
 import { SPAWN_LIMIT, VEHICLE_DAMAGE_SCALE, makeCanopy } from './dogfight.js';
+import { BASES } from './ctf.js';
 
 const ROOMS = {
   'world-hub':     { name: 'Event Horizon - World Server (Global)', map: 'singularity' },
@@ -11,7 +12,9 @@ const ROOMS = {
   'mars-outpost':  { name: 'Mars Red Dunes Colony', map: 'mars' },
   'cyber-void':    { name: 'Cyber Void Jump Arena', map: 'cyber' },
   'halo-city':     { name: 'Halo City River District', map: 'halo' },
-  'dogfight':      { name: 'Dogfight - Red vs Blue', map: 'dogfight' }
+  'dogfight':      { name: 'Dogfight - Red vs Blue', map: 'dogfight' },
+  'twin-halls':    { name: 'Twin Halls Arena', map: 'twin' },
+  'ctf-twin':      { name: 'Twin Halls - Capture the Flag', map: 'twin' }
 };
 
 // Dogfight rounds
@@ -231,7 +234,7 @@ export class MultiplayerClient {
     this.vitals = { health: 100, shield: 50 };
     this.dead = false;
     this.stats = { kills: 0, deaths: 0 };
-    this.team = room === 'dogfight' ? await this.chooseTeam() : null;
+    this.team = (room === 'dogfight' || room === 'ctf-twin') ? await this.chooseTeam(room) : null;
 
     const spawn = randomSpawn(await this.currentMapId(room), this.team);
     this.myRef = this.db.ref(`rooms/${room}/players/${user.uid}`);
@@ -366,6 +369,10 @@ export class MultiplayerClient {
       this.listen(R('stingers'), 'value', (snap) => { this.stingers = snap.val() || {}; });
       this.listen(R('fires'), 'value', (snap) => { this.fires = snap.val() || {}; });
     }
+    if (room === 'ctf-twin') {
+      this.listen(R('score'), 'value', (snap) => { this.score = snap.val() || { red: 0, blue: 0 }; });
+      this.listen(R('parked'), 'value', (snap) => { this.parked = snap.val() || {}; });
+    }
     this.listen(R('meta/map'), 'value', (snap) => {
       const raw = snap.val() ? String(snap.val()) : null;
       if (raw === lastRoomRaw) return;
@@ -459,11 +466,11 @@ export class MultiplayerClient {
 
   // ---------- dogfight: teams, kills and rounds ----------
   // The team with fewer pilots gets the next one
-  async chooseTeam() {
+  async chooseTeam(room = 'dogfight') {
     let red = 0;
     let blue = 0;
     try {
-      const snap = await this.db.ref('rooms/dogfight/players').once('value');
+      const snap = await this.db.ref(`rooms/${room}/players`).once('value');
       const all = snap.val() || {};
       for (const uid of Object.keys(all)) {
         if (uid === this.myUid || !all[uid]) continue;
@@ -575,6 +582,31 @@ export class MultiplayerClient {
   removeFire(id) {
     if (this.currentRoom !== 'dogfight' || !this.db || !id) return;
     this.db.ref(`rooms/dogfight/fires/${id}`).remove().catch((e) => console.warn('Fire not removed', e));
+  }
+
+  // Capture the flag: each flag is a parked record, and the score is the room's score record
+  getFlags() {
+    const p = this.parked || {};
+    return { red: p['flag-red'] || null, blue: p['flag-blue'] || null };
+  }
+
+  writeFlag(team, rec) {
+    if (this.currentRoom !== 'ctf-twin' || !this.db) return;
+    this.db.ref(`rooms/ctf-twin/parked/flag-${team}`).set({
+      team, x: rec.x, y: rec.y, z: rec.z, home: !!rec.home, carrier: rec.carrier || null, t: this.now()
+    }).catch((e) => console.warn('Flag not saved', e));
+  }
+
+  addCtfScore(team) {
+    if (this.currentRoom !== 'ctf-twin' || !this.db) return;
+    this.db.ref(`rooms/ctf-twin/score/${team}`).transaction((v) => (v || 0) + 1);
+  }
+
+  resetCtf() {
+    if (this.currentRoom !== 'ctf-twin' || !this.db) return;
+    this.db.ref('rooms/ctf-twin/score').set({ red: 0, blue: 0 }).catch((e) => console.warn('Score not reset', e));
+    this.writeFlag('red', { ...BASES.red, y: 0, home: true, carrier: null });
+    this.writeFlag('blue', { ...BASES.blue, y: 0, home: true, carrier: null });
   }
 
   parkVehicle(id, st) {

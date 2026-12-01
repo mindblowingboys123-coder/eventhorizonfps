@@ -7,6 +7,7 @@ import { WeaponManager } from './weapons.js';
 import { SkinManager } from './skins.js';
 import { MapManager, pickSafeSpawn } from './maps.js';
 import { PickupManager } from './pickups.js';
+import { CtfManager } from './ctf.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { MultiplayerClient } from './multiplayer.js';
@@ -98,10 +99,23 @@ class EventHorizonGame {
     this.controls = new FPSControls(this.camera, this.canvas, this.sound, this.auth);
     this.weapons = new WeaponManager(this.camera, this.scene, this.sound, this.auth);
     this.maps = new MapManager(this.scene);
+    this.ctf = new CtfManager(this.scene, {
+      getTeam: () => this.multiplayer.team,
+      getUid: () => this.multiplayer.myUid,
+      getFlags: () => this.multiplayer.getFlags(),
+      writeFlag: (t, r) => this.multiplayer.writeFlag(t, r),
+      addScore: (t) => this.multiplayer.addCtfScore(t),
+      resetCtf: () => this.multiplayer.resetCtf(),
+      getScore: () => this.multiplayer.score,
+      notify: (t) => this.ui.addChatMessage('CTF', t, true),
+      now: () => this.multiplayer.now()
+    });
+    this.matchWeapons = new Set();
     this.pickups = new PickupManager({
       maps: this.maps,
       onHealth: (n) => this.healPlayer(n),
       onAmmo: () => this.refillAmmo(),
+      onWeapon: (id) => this.grantWeapon(id),
       notify: (t) => this.ui.addChatMessage('PICKUP', t, true)
     });
     this.enemies = new EnemyManager(this.scene, this.sound);
@@ -1185,6 +1199,7 @@ class EventHorizonGame {
     this.gameState = 'MULTIPLAYER';
     this.resetVitals();
     this.equipChosenWeapon();
+    this.matchWeapons = new Set(); // guns picked up on the ground last until you leave the room
 
     let mapId = 'singularity';
     if (roomId === 'aegis-station') mapId = 'station';
@@ -1192,6 +1207,7 @@ class EventHorizonGame {
     if (roomId === 'cyber-void') mapId = 'cyber';
     if (roomId === 'halo-city') mapId = 'halo';
     if (roomId === 'dogfight') mapId = 'dogfight';
+    if (roomId === 'twin-halls' || roomId === 'ctf-twin') mapId = 'twin';
 
     const mapData = this.maps.loadMap(mapId);
     this.controls.setColliders(mapData.colliders);
@@ -1289,6 +1305,7 @@ class EventHorizonGame {
   }
 
   handlePlayerDeath(killer, killerId = null) {
+    this.ctf.dropOnDeath(this.multiplayer.myUid, { x: this.camera.position.x, y: this.camera.position.y - 1.6, z: this.camera.position.z });
     if (this.isDead) return;
     this.isDead = true;
     if (this.strike) this.endAirstrike(null);
@@ -1379,7 +1396,14 @@ class EventHorizonGame {
   // Equips an inventory item: a weapon, or the sand buckets. Stingers and missiles are used with keys.
   // Weapons the player owns (from the shop); the hotbar only lists these
   ownedWeapons() {
-    return (this.auth && this.auth.profile && this.auth.profile.unlockedWeapons) || ['rifle', 'blaster'];
+    const base = (this.auth && this.auth.profile && this.auth.profile.unlockedWeapons) || ['rifle', 'blaster'];
+    return [...new Set([...base, ...(this.matchWeapons || [])])];
+  }
+
+  // A gun picked up on the ground: it goes in the hotbar for the rest of this room visit
+  grantWeapon(id) {
+    if (!this.matchWeapons) this.matchWeapons = new Set();
+    this.matchWeapons.add(id);
   }
 
   onInventorySelect(id) {
@@ -1710,8 +1734,11 @@ class EventHorizonGame {
       this.weapons.update(delta, isMoving, this.controls.isSprinting);
       this.updateGunHUD();
       this.maps.update(delta, this.camera.position);
-      this.pickups.update(delta, { x: this.camera.position.x, y: this.camera.position.y - 1.6, z: this.camera.position.z },
-        !this.isDead && !this.dogfight.active && !this.gadgets.car && !this.strike);
+      const feet = { x: this.camera.position.x, y: this.camera.position.y - 1.6, z: this.camera.position.z };
+      const onFoot = !this.isDead && !this.dogfight.active && !this.gadgets.car && !this.strike;
+      this.pickups.update(delta, feet, onFoot);
+      this.ctf.setEnabled(this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'ctf-twin');
+      this.ctf.update(feet, onFoot, this.multiplayer.myUid, this.multiplayer.team);
 
       // Radar rendering
       const radarTargets = [];
