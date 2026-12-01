@@ -184,6 +184,9 @@ export class DogfightManager {
     this.roofGroup = null;
     this.mountMeshes = null;
     this.lastAim = { yaw: 0, pitch: 0 };
+    this.slide = 0;           // the garage car's sideways slide, m/s
+    this.gunner = false;      // a passenger on the car's turret
+    this.gunCool = 0;
     this.holding = false;     // carrying the stinger
     this.stingerHud = null;
     this.stingerHeld = false; // left mouse button held
@@ -432,33 +435,46 @@ export class DogfightManager {
     return g;
   }
 
-  // An open-topped garage car: hull with a low rim, seats for four, a steering wheel for the
-  // driver and a turret at the back. The team colour is on the paint and a stripe along the side.
+  // A Warthog-style garage car: a low, wide hull in the team colours with a sloped bonnet and a bull bar,
+  // four fat tyres with rims, a roll cage over the seats and a chaingun turret on the back. Front is -z.
   makeCar(team) {
     const g = new THREE.Group();
     const paintColour = team === 'red' ? 0x8a2a2a : 0x2a4a8a;
-    const paint = new THREE.MeshStandardMaterial({ color: paintColour, roughness: 0.6, metalness: 0.3 });
+    const paint = new THREE.MeshStandardMaterial({ color: paintColour, roughness: 0.55, metalness: 0.35 });
     const accent = new THREE.MeshStandardMaterial({ color: TEAM_TRIM[team] || 0xffffff, emissive: TEAM_TRIM[team] || 0xffffff, emissiveIntensity: 0.35 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x20242e, roughness: 0.8 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x5a6070, roughness: 0.4, metalness: 0.7 });
+    const tyre = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.95 });
     const seatMat = new THREE.MeshStandardMaterial({ color: 0x3a3f4b, roughness: 0.9 });
 
-    const add = (geo, mat, x, y, z) => {
+    const add = (geo, mat, x, y, z, rx = 0) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
+      m.rotation.x = rx;
       g.add(m);
       return m;
     };
-    add(new THREE.BoxGeometry(2.2, 0.15, 4.4), paint, 0, 0.45, 0);          // floor
-    // Walls from the floor up to 1.5 m above it, so the driver's eyes sit inside the cabin
-    add(new THREE.BoxGeometry(0.12, 1.5, 4.4), paint, -1.04, 1.2, 0);       // left side
-    add(new THREE.BoxGeometry(0.12, 1.5, 4.4), paint, 1.04, 1.2, 0);        // right side
-    add(new THREE.BoxGeometry(2.2, 1.5, 0.12), paint, 0, 1.2, -2.14);       // front
-    add(new THREE.BoxGeometry(2.2, 1.5, 0.12), paint, 0, 1.2, 2.14);        // back
-    add(new THREE.BoxGeometry(0.02, 0.1, 4.2), accent, -1.1, 1.5, 0);       // team stripe left
-    add(new THREE.BoxGeometry(0.02, 0.1, 4.2), accent, 1.1, 1.5, 0);        // team stripe right
-    for (const [x, z] of [[-1.15, -1.4], [1.15, -1.4], [-1.15, 1.4], [1.15, 1.4]]) {
-      const w = add(new THREE.CylinderGeometry(0.35, 0.35, 0.2, 10), dark, x, 0.35, z);
-      w.rotation.z = Math.PI / 2;
+    // Low hull, with a sloped bonnet at the front and a bull bar in front of it
+    add(new THREE.BoxGeometry(2.3, 0.5, 4.3), paint, 0, 0.55, 0);
+    add(new THREE.BoxGeometry(2.1, 0.35, 1.3), paint, 0, 0.7, -2.6, 0.15);
+    add(new THREE.BoxGeometry(2.2, 0.7, 0.12), steel, 0, 0.7, -2.95);
+    // Team stripe down each side
+    add(new THREE.BoxGeometry(0.04, 0.1, 4.0), accent, -1.16, 0.85, 0);
+    add(new THREE.BoxGeometry(0.04, 0.1, 4.0), accent, 1.16, 0.85, 0);
+    // Roll cage: four uprights, a bar across the front and back, and rails along the sides
+    for (const [x, z] of [[-1.05, -1.4], [1.05, -1.4], [-1.05, 1.4], [1.05, 1.4]]) {
+      add(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 6), steel, x, 1.25, z);
+    }
+    add(new THREE.BoxGeometry(2.2, 0.07, 0.07), steel, 0, 1.9, -1.4);
+    add(new THREE.BoxGeometry(2.2, 0.07, 0.07), steel, 0, 1.9, 1.4);
+    add(new THREE.BoxGeometry(0.07, 0.07, 2.8), steel, -1.05, 1.9, 0);
+    add(new THREE.BoxGeometry(0.07, 0.07, 2.8), steel, 1.05, 1.9, 0);
+    // Four fat tyres with rims, centred on the hull
+    for (const [x, z] of [[-1.25, -1.45], [1.25, -1.45], [-1.25, 1.45], [1.25, 1.45]]) {
+      const t = add(new THREE.CylinderGeometry(0.6, 0.6, 0.5, 14), tyre, x, 0.6, z);
+      t.rotation.z = Math.PI / 2;
+      const rim = add(new THREE.CylinderGeometry(0.32, 0.32, 0.52, 10), steel, x, 0.6, z);
+      rim.rotation.z = Math.PI / 2;
     }
     // Seats for four, the same places the passengers sit
     for (const [x, z] of SEAT_OFFSETS) {
@@ -470,17 +486,46 @@ export class DogfightManager {
     wheel.rotation.x = 0.9;
     add(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), dark, 0, 0.95, -0.9);
 
-    // Turret at the back of the open bed: a group that turns with the driver's mouse
+    // Chaingun turret on a raised mount at the back: a group that turns with the gunner's mouse
+    // (or the driver's, when no passenger is on the gun)
     const turret = new THREE.Group();
-    turret.position.set(0, 0.45, 0.7);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 0.3, 10), dark);
-    base.position.y = 0.15;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.5), dark);
-    gun.position.set(0, 0.35, -0.9);
-    turret.add(base, gun);
+    turret.position.set(0, 0.95, 0.75);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 0.4, 10), dark);
+    pedestal.position.y = 0.2;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.5), dark);
+    housing.position.set(0, 0.5, -0.2);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.52), accent);
+    band.position.set(0, 0.67, -0.2);
+    turret.add(pedestal, housing, band);
+    for (const x of [-0.1, 0.1]) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), steel);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(x, 0.5, -1.0);
+      turret.add(barrel);
+    }
     g.add(turret);
     g.userData.turret = turret;
     return g;
+  }
+
+  // The local player's own model, seated in the garage car (third person only)
+  updateRider() {
+    const show = THIRD_PERSON && this.active && this.kindOf(this.vehicleId) === 'car' && this.deps.makeRider;
+    if (!show) {
+      if (this.rider) this.rider.visible = false;
+      return;
+    }
+    if (!this.rider) {
+      this.rider = this.deps.makeRider();
+      this.scene.add(this.rider);
+    }
+    // SEAT_OFFSETS is (right, back) in the car's frame; right is (cos, -sin) and back is (sin, cos) in world x, z
+    const off = SEAT_OFFSETS[this.seat] || [0, 0];
+    const c = Math.cos(this.hYaw), s = Math.sin(this.hYaw);
+    this.rider.visible = true;
+    this.rider.position.set(this.x + c * off[0] + s * off[1], this.y + 0.45, this.z - s * off[0] + c * off[1]);
+    this.rider.rotation.y = this.hYaw;
+    this.rider.scale.y = 0.72; // seated, not standing
   }
 
   // Garage and hangar terminals: walk up and press F to spawn a vehicle
@@ -519,12 +564,14 @@ export class DogfightManager {
       const seat = Number(p.vehicle.seat) || 0;
       o.seats.add(seat);
       if (!o.state || seat === 0) o.state = p.veh;
+      if (p.vehicle.gunner) { o.hasGunner = true; o.gunTYaw = p.veh.tYaw || 0; }
     }
     return out;
   }
 
   // Moves each vehicle to its pilot, or back to its spawn spot when it is empty
   updateVisuals() {
+    this.updateRider();
     if (!this.enabled) return;
     const defs = this.allDefs();
     for (const id of Object.keys(this.visuals)) {
@@ -550,7 +597,9 @@ export class DogfightManager {
       v.position.set(st.x, st.y, st.z);
       v.rotation.set(def.kind === 'jet' ? (st.hPitch || 0) : 0, st.hYaw || 0, 0, 'YXZ');
       v.visible = !mine || THIRD_PERSON;
-      if (v.userData.turret) v.userData.turret.rotation.y = st.tYaw || 0;
+      // A gunner on the car's turret turns it; otherwise the driver's mouse does
+      const gunTYaw = !mine && occ[id] && occ[id].hasGunner ? occ[id].gunTYaw : st.tYaw;
+      if (v.userData.turret) v.userData.turret.rotation.y = gunTYaw || 0;
     }
   }
 
@@ -1033,6 +1082,7 @@ export class DogfightManager {
   // Equip sand buckets from the hotbar, then press E near a fire to pour one out. E at your garage
   // takes another bucket (up to SAND_MAX) without equipping.
   useAction(camPos) {
+    if (this.enabled && this.active && this.kindOf(this.vehicleId) === 'car') return this.toggleGunner(camPos);
     if (!this.enabled || this.active) return false;
     if (this.roofSeat) { this.dismount(false); return true; }
     if (this.climb) return true;
@@ -1318,6 +1368,8 @@ export class DogfightManager {
     this.active = true;
     this.vehicleId = id;
     this.seat = seat;
+    this.slide = 0;
+    this.gunner = false;
     this.showCockpit(kind);
     this.x = st.x; this.y = st.y; this.z = st.z;
     this.safe = { x: st.x, y: st.y, z: st.z };
@@ -1364,6 +1416,7 @@ export class DogfightManager {
 
   forceExit() {
     if (!this.active) return;
+    this.gunner = false;
     this.parkHere();
     this.active = false;
     this.vehicleId = null;
@@ -1416,7 +1469,8 @@ export class DogfightManager {
       }
     }
 
-    this.info = { id, seat: this.seat };
+    if (this.gunner && !pilot) this.stepGunner(dt, aim);
+    this.info = { id, seat: this.seat, gunner: !!this.gunner };
     this.veh = {
       x: round2(this.x), y: round2(this.y), z: round2(this.z),
       hYaw: round2(this.hYaw), hPitch: round2(this.hPitch),
@@ -1526,22 +1580,37 @@ export class DogfightManager {
     }
   }
 
+  // The garage car. Turning at speed pushes it sideways; the tyres pull it back. Space (the handbrake)
+  // cuts the grip and slows it, so a turn at speed becomes a drift.
   driveCar(dt, input) {
+    const braking = !!input.handbrake;
     if (input.forward && !input.back) this.speed = Math.min(CAR_MAX, this.speed + 12 * dt);
     else if (input.back) this.speed = Math.max(-CAR_REVERSE, this.speed - 14 * dt);
     else if (this.speed > 0) this.speed = Math.max(0, this.speed - 6 * dt);
     else this.speed = Math.min(0, this.speed + 6 * dt);
-
-    if (Math.abs(this.speed) > 0.5) {
-      this.hYaw += (Number(input.left) - Number(input.right)) * 1.6 * dt;
+    if (braking && this.speed !== 0) {
+      this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 10 * dt);
     }
-    const nx = this.x - Math.sin(this.hYaw) * this.speed * dt;
-    const nz = this.z - Math.cos(this.hYaw) * this.speed * dt;
+
+    const steer = Number(input.left) - Number(input.right);
+    if (Math.abs(this.speed) > 0.5) this.hYaw += steer * (braking ? 2.2 : 1.6) * dt;
+
+    // Sideways slide (positive is to the right of the car): turning builds it, grip removes it
+    this.slide += steer * this.speed * (braking ? 0.5 : 0.15) * dt;
+    this.slide *= Math.exp(-(braking ? 1.2 : 6) * dt);
+    const cap = Math.abs(this.speed) * 0.9 + 2;
+    this.slide = Math.max(-cap, Math.min(cap, this.slide));
+
+    const fx = -Math.sin(this.hYaw), fz = -Math.cos(this.hYaw);
+    const rx = Math.cos(this.hYaw), rz = -Math.sin(this.hYaw);
+    const nx = this.x + (fx * this.speed + rx * this.slide) * dt;
+    const nz = this.z + (fz * this.speed + rz * this.slide) * dt;
     if (!this.deps.isBlocked(nx, nz, this.y)) {
       this.x = nx;
       this.z = nz;
     } else {
       this.speed = 0;
+      this.slide = 0;
     }
   }
 
@@ -1769,7 +1838,7 @@ export class DogfightManager {
       best = { id: t.id, along };
     }
     if (best && this.deps.sendHit) this.deps.sendHit(best.id, TURRET_DAMAGE, 'Turret');
-    this.roofSeat.fireAt = this.nowMs();
+    if (this.roofSeat) this.roofSeat.fireAt = this.nowMs();
   }
 
   // What this client shares about its rider on a gun, read by the other players
@@ -1885,6 +1954,45 @@ export class DogfightManager {
     if (this.climb) return this.stepClimb(dt, aim);
     if (this.roofSeat) return this.stepMount(dt, aim);
     return null;
+  }
+
+  // E in the garage car: a passenger takes the turret at the back, or gets off it
+  toggleGunner(camPos) {
+    if (this.gunner) {
+      this.gunner = false;
+      this.stingerHeld = false;
+      this.deps.notify('Off the gun.');
+      return true;
+    }
+    if (this.seat === 0) {
+      this.deps.notify('The driver drives. A passenger can take the gun.');
+      return true;
+    }
+    const tx = this.x + Math.sin(this.hYaw) * 0.7;
+    const tz = this.z + Math.cos(this.hYaw) * 0.7;
+    if (Math.hypot(camPos.x - tx, camPos.z - tz) > 3.5) {
+      this.deps.notify('Walk to the gun on the back of the car.');
+      return true;
+    }
+    const o = this.occupancy()[this.vehicleId];
+    if (o && o.hasGunner) {
+      this.deps.notify('Someone is already on the gun.');
+      return true;
+    }
+    this.gunner = true;
+    this.deps.notify('On the gun. Mouse aims, hold left click to fire, E to get off.');
+    return true;
+  }
+
+  // A passenger on the car's turret: the mouse aims it and left click fires it
+  stepGunner(dt, aim) {
+    this.tYaw = aim.yaw - this.hYaw;
+    this.gunCool = Math.max(0, this.gunCool - dt);
+    if (this.stingerHeld && this.gunCool <= 0) {
+      const eye = { x: this.x + Math.sin(this.hYaw) * 0.7, y: this.y + 1.6, z: this.z + Math.cos(this.hYaw) * 0.7 };
+      this.fireTurret(eye, aimDir({ yaw: aim.yaw, pitch: aim.pitch }));
+      this.gunCool = TURRET_RATE;
+    }
   }
 
   // ---------- HUD ----------

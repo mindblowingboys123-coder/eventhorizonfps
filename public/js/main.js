@@ -110,6 +110,7 @@ class EventHorizonGame {
     this.dogfight = new DogfightManager(this.scene, {
       camera: this.camera,
       getPilots: () => this.multiplayer.getVehiclePilots(),
+      makeRider: () => this.skins.createPlayerModel(this.auth.profile.equippedSkin, this.auth.profile.name),
       isBlocked: (x, z, feetY) => this.isBlockedAt(x, z, feetY),
       notify: (text) => this.ui.addChatMessage('VEHICLE', text, true),
       onExit: (p) => this.controls.setPosition(p.x, p.y + 1.6, p.z),
@@ -448,6 +449,9 @@ class EventHorizonGame {
     document.addEventListener('keyup', (e) => {
       if (e.code === 'KeyZ') this.weapons.aiming = false;
     });
+    // Space is the handbrake in the garage car (it drifts)
+    document.addEventListener('keydown', (e) => { if (e.code === 'Space') this.handbrake = true; });
+    document.addEventListener('keyup', (e) => { if (e.code === 'Space') this.handbrake = false; });
     // Mouse wheel cycles the items you can equip on the dogfight server
     window.addEventListener('wheel', (e) => {
       if (this.inventory && this.controls.isLocked) this.inventory.cycle(Math.sign(e.deltaY));
@@ -460,7 +464,7 @@ class EventHorizonGame {
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0 && this.controls.isLocked && !this.isDead) {
-        if ((this.dogfight.holding || this.dogfight.roofSeat) && !this.dogfight.active) this.dogfight.setTrigger(true);
+        if (this.dogfight.holding || this.dogfight.roofSeat || this.dogfight.gunner) this.dogfight.setTrigger(true);
         else this.triggerPlayerShoot();
       }
     });
@@ -1490,7 +1494,8 @@ class EventHorizonGame {
       forward: this.controls.moveForward,
       back: this.controls.moveBackward,
       left: this.controls.moveLeft,
-      right: this.controls.moveRight
+      right: this.controls.moveRight,
+      handbrake: !!this.handbrake
     }, { yaw: this.controls.yaw, pitch: this.controls.pitch });
     this.multiplayer.vehicleInfo = this.dogfight.info;
     this.multiplayer.vehicleVeh = this.dogfight.veh;
