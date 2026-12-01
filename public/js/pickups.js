@@ -5,7 +5,8 @@ import * as THREE from 'three';
 
 const PACK_RADIUS = 1.6;   // metres from your feet
 const RESPAWN_MS = 45000;  // a taken pack comes back after this long
-const PER_SPAWN = 2;       // of each kind, placed around every spawn point
+const AMMO_SPOTS = [[14, 0], [-14, 0]];  // metres from each spawn point, fixed
+const HEALTH_SPOTS = [[0, 14]];
 const HEALTH_GIVEN = 40;   // health a health pack restores (up to the maximum)
 const AMMO_MAGS = 2;       // magazines of reserve ammo each ammo pack gives, for every weapon that uses reserve ammo
 const SKIP_MAPS = ['dogfight']; // the dogfight server has its own pickups (the garages and sand buckets)
@@ -67,16 +68,14 @@ export class PickupManager {
     if (SKIP_MAPS.includes(maps.currentMapId)) return;
     const spawns = (maps.currentSpawns || []).filter((s) => s && typeof s.x === 'number');
     const centres = spawns.length ? spawns : [{ x: 0, z: 0 }];
+    // Fixed spots, the same every time: ammo either side of each spawn point, one health pack in front of it.
+    // If a spot is not on the ground (or is blocked), it is nudged a little nearer or further.
     for (const c of centres) {
-      for (const kind of ['ammo', 'health']) {
-        // Health packs are rarer: one per spawn point, against two ammo packs
-        const count = kind === 'health' ? 1 : PER_SPAWN;
-        for (let i = 0; i < count; i++) {
-          for (let tries = 0; tries < 80; tries++) {
-            const a = Math.random() * Math.PI * 2;
-            const r = 6 + Math.random() * 24;
-            const x = c.x + Math.cos(a) * r;
-            const z = c.z + Math.sin(a) * r;
+      for (const [kind, spots] of [['ammo', AMMO_SPOTS], ['health', HEALTH_SPOTS]]) {
+        for (const [dx, dz] of spots) {
+          for (const k of [1, 0.6, 1.4]) {
+            const x = c.x + dx * k;
+            const z = c.z + dz * k;
             const y = this.groundAt(x, z);
             if (y === null || !this.clear(x, z)) continue;
             this.addPack(kind, x, z, y);
