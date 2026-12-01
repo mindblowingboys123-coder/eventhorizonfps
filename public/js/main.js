@@ -490,7 +490,7 @@ class EventHorizonGame {
     document.addEventListener('keydown', (e) => {
       if (!this.controls.isLocked) return;
       // On the dogfight server the hotbar keys pick any item: 1-9 and 0 for the weapons, - for sand buckets
-      if (this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight' && this.inventory && this.inventory.hotkey(e.code)) {
+      if (this.inventory && this.gameState !== 'MENU' && this.inventory.hotkey(e.code)) {
         // picked from the hotbar
       } else if (e.code === 'KeyR') {
         this.weapons.reload();
@@ -1199,7 +1199,7 @@ class EventHorizonGame {
     this.gameState = 'MULTIPLAYER';
     this.resetVitals();
     this.equipChosenWeapon();
-    this.matchWeapons = new Set(); // guns picked up on the ground last until you leave the room
+    // Guns picked up on the ground stay in your inventory on every map for this page visit
 
     let mapId = 'singularity';
     if (roomId === 'aegis-station') mapId = 'station';
@@ -1423,18 +1423,21 @@ class EventHorizonGame {
     }
     const visible = this.gameState !== 'MENU';
     const dog = this.gameState === 'MULTIPLAYER' && this.multiplayer.currentRoom === 'dogfight';
-    if (!dog) {
-      this.inventory.update(visible, [], 'Items work on the dogfight server', null);
-      return;
-    }
     const items = [];
     const owned = this.ownedWeapons();
+    // Guns you own or picked up show on every map
     Object.keys(this.weapons.weapons).filter((id) => owned.includes(id)).forEach((id, i) => {
       const w = this.weapons.weapons[id];
       const key = i < 9 ? String(i + 1) : (i === 9 ? '0' : '');
       items.push({ id, name: w.name, count: `${w.currentMag}/${w.reserve}`, selectable: true,
         key, hotkey: key ? `Digit${key}` : null, desc: 'Press its number, or scroll the mouse wheel, to equip.' });
     });
+    if (!dog) {
+      // Sand buckets, stinger and missiles only exist on the dogfight server
+      const selectedId = this.weapons.sandHeld ? 'sand' : this.weapons.currentWeaponId;
+      this.inventory.update(visible, items, '', selectedId);
+      return;
+    }
     items.push({
       id: 'sand',
       name: 'Sand buckets',
