@@ -915,6 +915,27 @@ export class MapManager {
     this.buildHollowRoom(group, { x: 150, z: 0, w: 30, d: 26, h: 10, baseY: 0, facing: -1, wallMat, roofMat, doorW: 8 });
     this.buildHollowRoom(group, { x: 0, z: -200, w: 60, d: 60, h: 22, baseY: 0, facing: +1, wallMat, roofMat, doorW: 14 });
 
+    // Obstacles on the plain: tall towers and low barriers at fixed spots, so every pilot and driver
+    // sees the same layout. Jets, cars and players collide with them.
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x5a6070, roughness: 0.8 });
+    const barrierMat = new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 1 });
+    const TOWERS = [[-70, -70], [-70, 70], [70, -70], [70, 70], [-25, 0], [25, 0], [0, -110], [0, 110]];
+    const BARRIERS = [[-110, 0], [110, 0], [-45, 40], [45, -40]];
+    for (const [x, z] of TOWERS) {
+      const h = 40;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(8, h, 8), towerMat);
+      m.position.set(x, h / 2, z);
+      group.add(m);
+      this.addBoxCollider(x, h / 2, z, 8, h, 8);
+    }
+    for (const [x, z] of BARRIERS) {
+      const h = 6;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(20, h, 3), barrierMat);
+      m.position.set(x, h / 2, z);
+      group.add(m);
+      this.addBoxCollider(x, h / 2, z, 20, h, 3);
+    }
+
     // Sky: a dome from deep blue overhead to pale haze at the horizon, with a sun.
     // It is kept around the camera (see main.js), so it stays inside the far plane.
     const skyGeo = new THREE.SphereGeometry(900, 32, 16);
