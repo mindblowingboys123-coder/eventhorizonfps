@@ -248,6 +248,10 @@ export class SkinManager {
   updateNametag(model, name, health, maxHealth) {
     const { nametagCtx, nametagCanvas, nametagTexture } = model.userData;
     if (!nametagCtx) return;
+    // Only redraw when the name or health changes: this runs on every position update of every other player
+    const key = `${name}|${health}|${maxHealth}`;
+    if (model.userData.nametagKey === key) return;
+    model.userData.nametagKey = key;
 
     nametagCtx.clearRect(0, 0, nametagCanvas.width, nametagCanvas.height);
 

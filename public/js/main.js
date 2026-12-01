@@ -1555,6 +1555,15 @@ class EventHorizonGame {
     return best;
   }
 
+  // The crosshair jumps out and settles back each time you shoot
+  pulseReticle() {
+    const el = document.getElementById('reticle-wrap');
+    if (!el) return;
+    el.classList.remove('shot-pulse');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('shot-pulse');
+  }
+
   triggerPlayerShoot() {
     const origin = this.camera.position.clone();
     const dir = this.controls.getForwardDirection();
@@ -1564,6 +1573,7 @@ class EventHorizonGame {
     const shots = this.weapons.shoot(origin, dir, trailColor);
 
     if (!shots) return; // out of ammo or reloading
+    this.pulseReticle();
 
     // Broadcast shoot event in multiplayer
     if (this.gameState === 'MULTIPLAYER') {

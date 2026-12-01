@@ -551,6 +551,16 @@ body, html {
   right: 0; top: 50%; width: 8px; height: 2px; transform: translateY(-50%);
 }
 
+/* The crosshair pulses out and settles when you shoot (uses scale, so the centering transforms stay) */
+#reticle-wrap.shot-pulse .crosshair-line,
+#reticle-wrap.shot-pulse .crosshair-center {
+  animation: reticle-pulse 0.16s ease-out;
+}
+@keyframes reticle-pulse {
+  from { scale: 1.8; }
+  to { scale: 1; }
+}
+
 #hit-marker {
   position: absolute;
   top: 50%;

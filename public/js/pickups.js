@@ -69,7 +69,9 @@ export class PickupManager {
     const centres = spawns.length ? spawns : [{ x: 0, z: 0 }];
     for (const c of centres) {
       for (const kind of ['ammo', 'health']) {
-        for (let i = 0; i < PER_SPAWN; i++) {
+        // Health packs are rarer: one per spawn point, against two ammo packs
+        const count = kind === 'health' ? 1 : PER_SPAWN;
+        for (let i = 0; i < count; i++) {
           for (let tries = 0; tries < 80; tries++) {
             const a = Math.random() * Math.PI * 2;
             const r = 6 + Math.random() * 24;
