@@ -101,6 +101,11 @@ function aimDir(aim) {
   return { x: -Math.sin(aim.yaw) * cp, y: Math.sin(aim.pitch), z: -Math.cos(aim.yaw) * cp };
 }
 
+// Shortest difference between two headings, in radians
+function angleDiff(a, b) {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
 function r2(v) {
   return Math.round(v * 100) / 100;
 }
@@ -127,15 +132,15 @@ export function makeCanopy() {
 const SEAT_OFFSETS = [[0, 0], [0.7, 0.5], [-0.7, -0.6], [0.7, -0.9]];
 
 // Extra vehicles a round can have out: jets in total, garage cars per team
-export const SPAWN_LIMIT = { jet: 3, car: 2 };
+export const SPAWN_LIMIT = { jet: 4, car: 3 };
 // Damage taken while in a jet or garage car is multiplied by this (0.5 = twice the health)
 export const VEHICLE_DAMAGE_SCALE = 0.5;
 
 // Where spawned vehicles appear, and the terminals that spawn them
 export const SPAWN_SLOTS = {
   jet: [{ x: -12, z: -185, hYaw: 0 }, { x: 12, z: -185, hYaw: 0 }, { x: -12, z: -215, hYaw: 0 }, { x: 12, z: -215, hYaw: 0 }],
-  red: [{ x: -158, z: 7, hYaw: Math.PI / 2 }, { x: -142, z: 7, hYaw: Math.PI / 2 }],
-  blue: [{ x: 158, z: 7, hYaw: -Math.PI / 2 }, { x: 142, z: 7, hYaw: -Math.PI / 2 }]
+  red: [{ x: -158, z: 7, hYaw: Math.PI / 2 }, { x: -142, z: 7, hYaw: Math.PI / 2 }, { x: -142, z: -5, hYaw: Math.PI / 2 }],
+  blue: [{ x: 158, z: 7, hYaw: -Math.PI / 2 }, { x: 142, z: 7, hYaw: -Math.PI / 2 }, { x: 142, z: -5, hYaw: -Math.PI / 2 }]
 };
 export const TERMINALS = [
   { id: 'jet', name: 'JET TERMINAL', kind: 'jet', team: null, x: -22, z: -220 },
@@ -187,6 +192,8 @@ export class DogfightManager {
     this.slide = 0;           // the garage car's sideways slide, m/s
     this.gunner = false;      // a passenger on the car's turret
     this.gunCool = 0;
+    this.shown = {};          // other vehicles as drawn, gliding towards their latest update
+    this.hitCool = {};        // car run-overs: when each player was last hit
     this.holding = false;     // carrying the stinger
     this.stingerHud = null;
     this.stingerHeld = false; // left mouse button held
@@ -572,12 +579,16 @@ export class DogfightManager {
   // Moves each vehicle to its pilot, or back to its spawn spot when it is empty
   updateVisuals() {
     this.updateRider();
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - (this.visT || now)) / 1000);
+    this.visT = now;
     if (!this.enabled) return;
     const defs = this.allDefs();
     for (const id of Object.keys(this.visuals)) {
       if (!defs[id]) {
         this.scene.remove(this.visuals[id]);
         delete this.visuals[id];
+        delete this.shown[id];
       }
     }
     const occ = this.occupancy();
@@ -594,12 +605,26 @@ export class DogfightManager {
       const st = mine
         ? { x: this.x, y: this.y, z: this.z, hYaw: this.hYaw, hPitch: this.hPitch, tYaw: this.tYaw }
         : (occ[id] && occ[id].state) || this.parkedFor(id) || { x: dock.x, y: dock.y, z: dock.z, hYaw: dock.hYaw, hPitch: 0, tYaw: 0 };
-      v.position.set(st.x, st.y, st.z);
-      v.rotation.set(def.kind === 'jet' ? (st.hPitch || 0) : 0, st.hYaw || 0, 0, 'YXZ');
-      v.visible = !mine || THIRD_PERSON;
       // A gunner on the car's turret turns it; otherwise the driver's mouse does
       const gunTYaw = !mine && occ[id] && occ[id].hasGunner ? occ[id].gunTYaw : st.tYaw;
-      if (v.userData.turret) v.userData.turret.rotation.y = gunTYaw || 0;
+      const target = { x: st.x, y: st.y, z: st.z, hYaw: st.hYaw || 0, hPitch: st.hPitch || 0, tYaw: gunTYaw || 0 };
+      // Vehicles you are not in glide to their latest update instead of snapping to it
+      let shown = target;
+      if (!mine) {
+        const cur = this.shown[id] || (this.shown[id] = { ...target });
+        const k = Math.min(1, dt * 10);
+        cur.x += (target.x - cur.x) * k;
+        cur.y += (target.y - cur.y) * k;
+        cur.z += (target.z - cur.z) * k;
+        cur.hPitch += (target.hPitch - cur.hPitch) * k;
+        cur.hYaw += angleDiff(target.hYaw, cur.hYaw) * k;
+        cur.tYaw += angleDiff(target.tYaw, cur.tYaw) * k;
+        shown = cur;
+      }
+      v.position.set(shown.x, shown.y, shown.z);
+      v.rotation.set(def.kind === 'jet' ? shown.hPitch : 0, shown.hYaw, 0, 'YXZ');
+      v.visible = !mine || THIRD_PERSON;
+      if (v.userData.turret) v.userData.turret.rotation.y = shown.tYaw;
     }
   }
 
@@ -1608,9 +1633,24 @@ export class DogfightManager {
     if (!this.deps.isBlocked(nx, nz, this.y)) {
       this.x = nx;
       this.z = nz;
+      this.runOver();
     } else {
       this.speed = 0;
       this.slide = 0;
+    }
+  }
+
+  // A garage car hits people it drives into. Fast enough is a splat, and each person is hit at most once a second.
+  runOver() {
+    if (Math.abs(this.speed) < 6) return;
+    const now = this.nowMs();
+    const inJet = new Set(this.deps.getPilots().filter((p) => p.vehicle && p.veh).map((p) => p.id));
+    for (const t of this.deps.getTargets()) {
+      if (inJet.has(t.id)) continue;
+      if (Math.hypot(t.pos.x - this.x, t.pos.z - this.z) > 2.6 || Math.abs(t.pos.y - this.y) > 2) continue;
+      if (now - (this.hitCool[t.id] || 0) < 1000) continue;
+      this.hitCool[t.id] = now;
+      this.deps.sendHit(t.id, Math.abs(this.speed) >= 12 ? 300 : 100, 'Run over');
     }
   }
 
