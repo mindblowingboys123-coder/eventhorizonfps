@@ -515,6 +515,57 @@ export class DogfightManager {
     return g;
   }
 
+  // Dust kicked up from the rear tyres when your garage car slides or drives fast on the ground
+  updateDust(dt) {
+    if (!this.dustPool) {
+      this.dustPool = [];
+      this.dustT = 0;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xc4b08a, transparent: true, opacity: 0.6, depthWrite: false });
+      const geo = new THREE.SphereGeometry(0.3, 6, 4);
+      for (let i = 0; i < 90; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        m.visible = false;
+        this.scene.add(m);
+        this.dustPool.push({ m, life: 0, vx: 0, vy: 0, vz: 0 });
+      }
+    }
+    // Move and grow the puffs already out
+    for (const p of this.dustPool) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.m.position.x += p.vx * dt;
+      p.m.position.y += p.vy * dt;
+      p.m.position.z += p.vz * dt;
+      p.vy -= 2 * dt;
+      p.m.scale.setScalar(1 + (1 - Math.max(0, p.life) / 0.9) * 2);
+      if (p.life <= 0) p.m.visible = false;
+    }
+    // Make new puffs while you slide or drive fast on the ground
+    const car = this.active && this.seat === 0 && this.kindOf(this.vehicleId) === 'car';
+    if (!car || this.y > 0.5 || (Math.abs(this.slide) < 1 && Math.abs(this.speed) < 8)) {
+      this.dustT = 0;
+      return;
+    }
+    this.dustT += dt;
+    const c = Math.cos(this.hYaw), s = Math.sin(this.hYaw);
+    while (this.dustT >= 0.03) {
+      this.dustT -= 0.03;
+      const p = this.dustPool.find((q) => q.life <= 0);
+      if (!p) break;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      // Rear tyre: 1.3 m back and 1.3 m to one side of the car (right is (c, -s), back is (s, c))
+      p.m.position.set(this.x + s * 1.3 + c * side * 1.3, 0.4, this.z + c * 1.3 - s * side * 1.3);
+      p.m.scale.setScalar(1);
+      p.m.visible = true;
+      p.life = 0.9;
+      // Thrown back against the motion and out to the side the car is sliding towards
+      const out = side * 2.5 - this.slide * 0.2;
+      p.vx = s * this.speed * 0.25 + c * out;
+      p.vz = c * this.speed * 0.25 - s * out;
+      p.vy = 1.5 + Math.random() * 1.5;
+    }
+  }
+
   // The local player's own model, seated in the garage car (third person only)
   updateRider() {
     const show = THIRD_PERSON && this.active && this.kindOf(this.vehicleId) === 'car' && this.deps.makeRider;
@@ -583,6 +634,7 @@ export class DogfightManager {
     const dt = Math.min(0.1, (now - (this.visT || now)) / 1000);
     this.visT = now;
     if (!this.enabled) return;
+    this.updateDust(dt);
     const defs = this.allDefs();
     for (const id of Object.keys(this.visuals)) {
       if (!defs[id]) {
