@@ -10,6 +10,7 @@ import { PickupManager } from './pickups.js';
 import { CtfManager } from './ctf.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
+import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
 import { MultiplayerClient } from './multiplayer.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
@@ -472,7 +473,7 @@ class EventHorizonGame {
     }, { passive: true });
     // I opens the inventory screen (it frees the mouse, so the pause menu stays closed)
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyI' && !e.repeat && this.inventory && this.gameState !== 'MENU') this.inventory.toggle();
+      if (e.code === 'KeyI' && !e.repeat && this.inventory && this.gameState !== 'MENU' && this.gameState !== 'CUTSCENE') this.inventory.toggle();
     });
 
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
@@ -569,9 +570,17 @@ class EventHorizonGame {
       this.takeDamage(50);
     });
 
+    // Story: the chapter's outro scene plays, then the rewards card, then the menu
     window.addEventListener('mission_completed', (e) => {
-      alert(`🎉 MISSION COMPLETE!\n+${e.detail.creditReward} Credits earned!`);
-      this.returnToMenu();
+      const d = e.detail;
+      const script = OUTROS[d.missionId];
+      const rewards = [`+${d.creditReward} CR earned`, d.bonusItem ? `Unlocked: ${d.bonusItem}` : null];
+      if (!script) {
+        alert(`🎉 MISSION COMPLETE!\n+${d.creditReward} Credits earned!`);
+        this.returnToMenu();
+        return;
+      }
+      this.playCutscene(script, () => this.returnToMenu(), { rewards });
     });
 
     // Admin Console Button Actions
@@ -1178,7 +1187,21 @@ class EventHorizonGame {
     if (id && this.weapons.weapons[id]) this.weapons.switchWeapon(id);
   }
 
+  // Plays a cutscene over the game, then calls onDone
+  playCutscene(script, onDone, extra = {}) {
+    if (!this.cutscene) this.cutscene = new CutsceneDirector(this.renderer);
+    this.gameState = 'CUTSCENE';
+    this.controls.unlock();
+    if (this.inventory) this.inventory.update(false, [], '', null); // hide the hotbar over the scene
+    this.cutscene.play(script, onDone, extra);
+  }
+
+  // Story: the chapter's intro scene plays first, then the mission starts
   startStoryMode(missionId = 1) {
+    this.playCutscene(INTROS[missionId], () => this.beginStoryMission(missionId));
+  }
+
+  beginStoryMission(missionId = 1) {
     this.gameState = 'STORY';
     this.resetVitals();
     this.equipChosenWeapon();
@@ -1672,6 +1695,13 @@ class EventHorizonGame {
     const now = performance.now();
     const delta = Math.min(0.1, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
+
+    // A story cutscene replaces the game for its duration
+    if (this.cutscene && this.cutscene.playing) {
+      this.cutscene.update(delta);
+      this.cutscene.draw();
+      return;
+    }
 
     // Natural Shield Regeneration (after 4s of taking no damage)
     if (!this.isDead && this.shield < this.maxShield && (now - this.lastDamageTime > 4000)) {

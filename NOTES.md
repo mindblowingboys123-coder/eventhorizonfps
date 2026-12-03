@@ -41,6 +41,10 @@ Read this first. Claude reads it at the start of each session, so keep it curren
 - Airstrike: overhead targeting view; left click calls a strike that lands after 3 seconds (150 damage within 12 m). Right click or Escape cancels. Cooldown starts only when a strike is called in.
 - Gadgets (car, turret, mine, decoy) are drawn for the player who placed them only. Their damage still reaches other pilots. Other players cannot see the models yet.
 
+## Story cutscenes
+- Each campaign chapter plays a short intro (narrator and king, `INTROS` in `public/js/cutscene.js`) before the mission starts, and an outro after it is won (`OUTROS`: robots report to the king, then a rewards card, then the menu).
+- Scenes are data: camera keys, actors with keyframes, subtitles and an end card. The game is paused while a scene plays. Space, Enter or Escape skips it.
+
 ## Open items
 - Firestore is not created, so profile sync to Firestore fails. Create it in the Firebase console (Native mode).
 - The admin password is still hardcoded in `public/js/auth.js`. Remove it and rely on Firebase sign-in.
