@@ -65,7 +65,10 @@ async function load(){
 
 auth.onAuthStateChanged(async u => {
   if (isAdmin(u)) {
-    try { await load(); $('login').style.display = 'none'; $('panel').style.display = 'block'; }
+    try {
+      const tok = await u.getIdTokenResult(true);   // refresh so the email_verified claim is current
+      try { await load(); }
+      catch (e) { throw new Error(e.message + ' (token email: ' + tok.claims.email + ', email_verified: ' + tok.claims.email_verified + ')'); } $('login').style.display = 'none'; $('panel').style.display = 'block'; }
     catch (e) { $('err').textContent = 'Could not load the list: ' + e.message; }
   } else {
     $('panel').style.display = 'none'; $('login').style.display = 'block';
