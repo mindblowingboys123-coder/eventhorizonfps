@@ -224,7 +224,7 @@ export class FPSControls {
     // Grappling hook: pull toward the anchor and let go when we arrive
     this.grappleCooldown = Math.max(0, this.grappleCooldown - delta);
     if (this.grapple) {
-      const target = this.grapple.box.min.clone().add(this.grapple.offset);
+      const target = this.grapple.box ? this.grapple.box.min.clone().add(this.grapple.offset) : this.grapple.point;
       const toTarget = target.clone().sub(this.camera.position);
       const dist = toTarget.length();
       if (dist < GRAPPLE_STOP) {
@@ -417,9 +417,19 @@ export class FPSControls {
         best = { box, point: hit.clone() };
       }
     }
+    // A custom STL map: the nearest triangle the ray hits
+    if (this.triWorld) {
+      const h = this.triWorld.raycast(ray.origin, ray.direction, GRAPPLE_RANGE);
+      if (h && h.dist > 1 && h.dist < bestDist) {
+        bestDist = h.dist;
+        best = { box: null, point: h.point };
+      }
+    }
     if (!best) return;
-    // Remember the anchor relative to its box, so it moves with moving platforms
-    this.grapple = { box: best.box, offset: best.point.clone().sub(best.box.min) };
+    // A box anchor is remembered relative to its box, so it moves with moving platforms; a triangle anchor stays put
+    this.grapple = best.box
+      ? { box: best.box, offset: best.point.clone().sub(best.box.min) }
+      : { box: null, point: best.point.clone() };
     if (this.sound && this.sound.playJump) this.sound.playJump();
   }
 

@@ -120,8 +120,20 @@ export function buildCustomMap(buffer, name, playerSize) {
     new THREE.MeshStandardMaterial({ color: 0x9aa6b8, roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide })
   );
   const world = new TriangleWorld(out);
-  const top = world.topAt(0, 0);
-  const spawn = { x: 0, y: (top === null ? 0 : top) + 2, z: 0 };
+  // Spawn on the floor nearest the middle of the map (the centre may be a hole or a wall)
+  let spawn = null;
+  let bestD = Infinity;
+  for (let x = -100; x <= 100; x += 5) {
+    for (let z = -100; z <= 100; z += 5) {
+      const y = world.topAt(x, z);
+      const d = x * x + z * z;
+      if (y !== null && d < bestD) {
+        bestD = d;
+        spawn = { x, y: y + 2, z };
+      }
+    }
+  }
+  if (!spawn) spawn = { x: 0, y: 10, z: 0 };
   return { mesh, world, spawn, name };
 }
 
@@ -194,6 +206,40 @@ export class TriangleWorld {
     const eps = 1e-4;
     if (u < -eps || v < -eps || u + v > 1 + eps) return null;
     return ay + u * e1y + v * e2y;
+  }
+
+  // The nearest triangle a ray hits, up to maxDist: { point, dist } or null
+  raycast(origin, dir, maxDist) {
+    const p = this.pos;
+    const seen = new Set();
+    let best = null;
+    const step = CELL / 2;
+    for (let d = 0; d <= maxDist + step; d += step) {
+      const x = origin.x + dir.x * d, z = origin.z + dir.z * d;
+      for (const t of this.near(x, z, 0)) {
+        if (seen.has(t) || this.steep[t] === 2) continue;
+        seen.add(t);
+        // Moller-Trumbore ray / triangle test
+        const o = t * 9;
+        const ax = p[o], ay = p[o + 1], az = p[o + 2];
+        const e1x = p[o + 3] - ax, e1y = p[o + 4] - ay, e1z = p[o + 5] - az;
+        const e2x = p[o + 6] - ax, e2y = p[o + 7] - ay, e2z = p[o + 8] - az;
+        const hx = dir.y * e2z - dir.z * e2y, hy = dir.z * e2x - dir.x * e2z, hz = dir.x * e2y - dir.y * e2x;
+        const det = e1x * hx + e1y * hy + e1z * hz;
+        if (Math.abs(det) < 1e-9) continue;
+        const f = 1 / det;
+        const sx = origin.x - ax, sy = origin.y - ay, sz = origin.z - az;
+        const u = f * (sx * hx + sy * hy + sz * hz);
+        if (u < 0 || u > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const v = f * (dir.x * qx + dir.y * qy + dir.z * qz);
+        if (v < 0 || u + v > 1) continue;
+        const dist = f * (e2x * qx + e2y * qy + e2z * qz);
+        if (dist > 1e-4 && dist <= maxDist && (best === null || dist < best.dist)) best = { dist };
+      }
+    }
+    if (!best) return null;
+    return { dist: best.dist, point: new THREE.Vector3(origin.x + dir.x * best.dist, origin.y + dir.y * best.dist, origin.z + dir.z * best.dist) };
   }
 
   // Highest floor under an x-z point, or null

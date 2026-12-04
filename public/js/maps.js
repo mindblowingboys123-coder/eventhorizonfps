@@ -110,6 +110,11 @@ export class MapManager {
   buildCustom(group) {
     const c = this.custom;
     if (!c) return [{ x: 0, y: 4, z: 0 }];
+    // Light for the model (the material is lit, so without lights it is black)
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+    sun.position.set(200, 400, 150);
+    group.add(hemi, sun);
     group.add(c.mesh);
     this.colliders.world = c.world;
     return [c.spawn];
