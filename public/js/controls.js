@@ -425,7 +425,8 @@ export class FPSControls {
     // A custom STL map: the nearest triangle the ray hits
     if (this.triWorld) {
       const h = this.triWorld.raycast(ray.origin, ray.direction, GRAPPLE_RANGE);
-      if (h && h.dist > 1 && h.dist < bestDist) {
+      // Must be farther than the release distance, or the hook lets go on the first frame and never moves you
+      if (h && h.dist > GRAPPLE_STOP + 1 && h.dist < bestDist) {
         bestDist = h.dist;
         best = { box: null, point: h.point };
       }
