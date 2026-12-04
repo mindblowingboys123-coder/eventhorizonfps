@@ -11,7 +11,7 @@ import { CtfManager } from './ctf.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
-import { fetchCustomMap, buildCustomMap, uploadCustomMap } from './custommap.js';
+import { fetchActiveMap, buildCustomMap, uploadCustomMap, listCustomMaps, setActiveMap, deleteCustomMap } from './custommap.js';
 import { MultiplayerClient } from './multiplayer.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
@@ -665,7 +665,7 @@ class EventHorizonGame {
     });
 
     // Admin Global Broadcast
-    // Admin: upload an STL file as the custom map
+    // Admin: upload an STL file as a named custom map, and manage the saved maps
     const btnStl = document.getElementById('btn-admin-upload-stl');
     if (btnStl) {
       btnStl.addEventListener('click', async () => {
@@ -675,18 +675,23 @@ class EventHorizonGame {
           if (status) status.textContent = 'Admins only.';
           return;
         }
+        const file = input && input.files[0];
+        const name = (document.getElementById('admin-stl-name')?.value || '').trim();
         const playerSize = parseFloat(document.getElementById('admin-stl-player')?.value);
         if (status) status.textContent = 'Starting...';
         try {
-          const name = await uploadCustomMap(input && input.files[0], this.auth.profile.name, playerSize, (msg) => {
+          const saved = await uploadCustomMap(file, { name, byName: this.auth.profile.name, playerSize }, (msg) => {
             if (status) status.textContent = msg;
           });
-          if (status) status.textContent = `Uploaded ${name}. Everyone who joins the Custom STL room will get this map.`;
+          if (status) status.textContent = `Saved "${saved.name}". Pick it below to play it in the Custom STL room.`;
+          this.refreshCustomMapList();
         } catch (err) {
           if (status) status.textContent = 'Upload failed: ' + err.message;
         }
       });
     }
+    const btnRefreshStl = document.getElementById('btn-admin-refresh-stl');
+    if (btnRefreshStl) btnRefreshStl.addEventListener('click', () => this.refreshCustomMapList());
 
     const btnBroadcast = document.getElementById('btn-admin-send-broadcast');
     if (btnBroadcast) {
@@ -1242,12 +1247,82 @@ class EventHorizonGame {
     this.sound.resume();
   }
 
-  // The custom STL room downloads the uploaded map first, then joins
+  // Admin: the saved custom maps, each with a button to play it in the Custom STL room, or delete it
+  async refreshCustomMapList() {
+    const box = document.getElementById('admin-stl-list');
+    if (!box) return;
+    if (!(this.auth.profile && this.auth.profile.isAdmin)) {
+      box.textContent = 'Admins only.';
+      return;
+    }
+    box.textContent = 'Loading...';
+    const status = document.getElementById('admin-stl-status');
+    try {
+      const { active, maps } = await listCustomMaps();
+      if (!maps.length) {
+        box.textContent = 'No maps saved yet.';
+        return;
+      }
+      box.innerHTML = '';
+      for (const m of maps) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 10px; border:1px solid rgba(255,209,102,0.25); border-radius:4px;';
+        const info = document.createElement('div');
+        info.style.cssText = 'flex:1; min-width:200px; font-size:0.85rem;';
+        const title = document.createElement('strong');
+        title.textContent = m.name + (m.id === active ? '  (ACTIVE)' : '');
+        const detail = document.createElement('div');
+        detail.style.color = 'var(--text-muted)';
+        detail.textContent = `${(m.bytes / 1048576).toFixed(1)} MB · player = ${m.playerSize} units · by ${m.by || 'admin'}`;
+        info.appendChild(title);
+        info.appendChild(detail);
+        const use = document.createElement('button');
+        use.className = 'sci-btn';
+        use.dataset.action = 'use';
+        use.dataset.id = m.id;
+        use.textContent = m.id === active ? 'IN USE' : 'USE IN ROOM';
+        use.disabled = m.id === active;
+        use.style.cssText = 'padding:6px 12px; font-size:0.75rem;';
+        const del = document.createElement('button');
+        del.className = 'sci-btn danger';
+        del.dataset.action = 'delete';
+        del.dataset.id = m.id;
+        del.textContent = 'DELETE';
+        del.style.cssText = 'padding:6px 12px; font-size:0.75rem;';
+        row.appendChild(info);
+        row.appendChild(use);
+        row.appendChild(del);
+        box.appendChild(row);
+      }
+      box.onclick = async (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const id = btn.dataset.id;
+        try {
+          if (btn.dataset.action === 'use') {
+            await setActiveMap(id);
+            if (status) status.textContent = 'That map is now the one the Custom STL room plays.';
+          } else if (btn.dataset.action === 'delete') {
+            if (!confirm('Delete this map for everyone? This cannot be undone.')) return;
+            await deleteCustomMap(id);
+            if (status) status.textContent = 'Map deleted.';
+          }
+        } catch (err) {
+          if (status) status.textContent = 'Failed: ' + err.message;
+        }
+        this.refreshCustomMapList();
+      };
+    } catch (err) {
+      box.textContent = 'Could not load the maps: ' + err.message;
+    }
+  }
+
+  // The custom STL room downloads the active map first, then joins
   async loadCustomMap(roomId) {
     try {
-      const rec = await fetchCustomMap();
+      const rec = await fetchActiveMap();
       if (!rec) {
-        alert('No custom map has been uploaded yet.');
+        alert('No custom map is active yet. The admin needs to pick one.');
         return;
       }
       this.maps.custom = buildCustomMap(rec.buffer, rec.name, rec.playerSize);

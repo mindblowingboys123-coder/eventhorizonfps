@@ -38,8 +38,9 @@ function parseStl(buffer) {
   return geo;
 }
 
-// Admin: checks the file, clears the old map, then saves the new one in pieces
-export async function uploadCustomMap(file, byName, playerSize, onProgress = () => {}) {
+// Admin: checks the file, then saves it as a new named map. The pieces are written first and the list
+// entry last, so a map only appears in the list once it is complete.
+export async function uploadCustomMap(file, { name, byName, playerSize }, onProgress = () => {}) {
   if (!file) throw new Error('Choose an .stl file first.');
   if (!/\.stl$/i.test(file.name)) throw new Error('The file must end in .stl.');
   if (file.size > MAX_STL_BYTES) {
@@ -50,42 +51,72 @@ export async function uploadCustomMap(file, byName, playerSize, onProgress = () 
   parseStl(buffer); // throws if the file is not a readable STL
   const text = toBase64(buffer);
   const count = Math.ceil(text.length / CHUNK_CHARS);
+  const mapName = (name || file.name).slice(0, 60);
   const db = await getDatabase();
-  onProgress('Clearing the old map...');
-  await db.ref('maps/current').remove();
-  await db.ref('maps/current/meta').set({
-    name: file.name,
+  const id = db.ref('mapList').push().key;
+  for (let i = 0; i < count; i++) {
+    onProgress(`Uploading part ${i + 1} of ${count}...`);
+    await db.ref(`mapData/${id}/${i}`).set(text.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS));
+  }
+  await db.ref(`mapList/${id}`).set({
+    name: mapName,
     count,
     bytes: buffer.byteLength,
     playerSize,
     by: byName || '',
     at: window.firebase.database.ServerValue.TIMESTAMP
   });
-  for (let i = 0; i < count; i++) {
-    onProgress(`Uploading part ${i + 1} of ${count}...`);
-    await db.ref(`maps/current/chunks/${i}`).set(text.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS));
-  }
-  return file.name;
+  return { id, name: mapName };
 }
 
-// Everyone: downloads the saved map, or returns null if none has been uploaded
-export async function fetchCustomMap() {
+// Admin: every saved map (the list only, not the map data), newest first, and which one is active
+export async function listCustomMaps() {
   const db = await getDatabase();
-  const snap = await db.ref('maps/current').once('value');
-  const rec = snap.val();
-  if (!rec) return null;
-  // Older uploads kept the whole file in one field
-  if (typeof rec.data === 'string') {
-    return { name: rec.name || 'Custom map', playerSize: rec.playerSize || null, buffer: fromBase64(rec.data) };
-  }
-  if (!rec.meta || !rec.chunks) return null;
+  const [listSnap, activeSnap] = await Promise.all([
+    db.ref('mapList').once('value'),
+    db.ref('customRoom/activeMap').once('value')
+  ]);
+  const raw = listSnap.val() || {};
+  const maps = Object.keys(raw)
+    .map((id) => ({ id, ...raw[id] }))
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+  return { active: activeSnap.val() || null, maps };
+}
+
+// Admin: the map the Custom STL room plays
+export async function setActiveMap(id) {
+  const db = await getDatabase();
+  await db.ref('customRoom/activeMap').set(id);
+}
+
+// Admin: deletes a map for everyone. If it was the active one, the room has no map until another is picked.
+export async function deleteCustomMap(id) {
+  const db = await getDatabase();
+  await db.ref(`mapData/${id}`).remove();
+  await db.ref(`mapList/${id}`).remove();
+  const act = await db.ref('customRoom/activeMap').once('value');
+  if (act.val() === id) await db.ref('customRoom/activeMap').remove();
+}
+
+// Everyone: downloads the active map, or returns null if none is active
+export async function fetchActiveMap() {
+  const db = await getDatabase();
+  const act = await db.ref('customRoom/activeMap').once('value');
+  const id = act.val();
+  if (!id) return null;
+  const [metaSnap, dataSnap] = await Promise.all([
+    db.ref(`mapList/${id}`).once('value'),
+    db.ref(`mapData/${id}`).once('value')
+  ]);
+  const meta = metaSnap.val();
+  if (!meta) return null;
+  const chunks = dataSnap.val() || {};
   const parts = [];
-  for (let i = 0; i < rec.meta.count; i++) {
-    const piece = rec.chunks[i];
-    if (typeof piece !== 'string') throw new Error('The uploaded map is incomplete. Upload it again.');
-    parts.push(piece);
+  for (let i = 0; i < meta.count; i++) {
+    if (typeof chunks[i] !== 'string') throw new Error('That map is incomplete. Delete it and upload it again.');
+    parts.push(chunks[i]);
   }
-  return { name: rec.meta.name || 'Custom map', playerSize: rec.meta.playerSize || null, buffer: fromBase64(parts.join('')) };
+  return { name: meta.name || 'Custom map', playerSize: meta.playerSize || null, buffer: fromBase64(parts.join('')) };
 }
 
 // Turns STL bytes into a mesh to draw, a triangle world to collide with, and a spawn point

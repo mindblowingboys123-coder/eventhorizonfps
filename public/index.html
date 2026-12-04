@@ -444,20 +444,26 @@
               </div>
             </div>
 
-            <!-- SECTION 2B: CUSTOM STL MAP (SHARED BY THE CUSTOM STL ROOM) -->
+            <!-- SECTION 2B: CUSTOM STL MAPS (THE CUSTOM STL ROOM PLAYS THE ACTIVE ONE) -->
             <div style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.3); border-radius:6px; padding:16px; margin-bottom:20px;">
               <h4 style="font-family:var(--font-display); color:#ffd166; letter-spacing:1px; margin-bottom:12px;">
-                2B. CUSTOM STL MAP (THE CUSTOM STL ROOM)
+                2B. CUSTOM STL MAPS (THE CUSTOM STL ROOM PLAYS THE ACTIVE ONE)
               </h4>
               <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
-                Upload an .stl file, 60 MB at most. Then enter how tall a player is in the file's units, so the map is scaled to the game's 1.7 m player. Everyone who joins the Custom STL room gets this map, and walls and floors use its exact triangles.
+                Upload an .stl file, 60 MB at most. Name it, then enter how tall a player is in the file's units, so the map is scaled to the game's 1.7 m player.
               </p>
-              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
                 <input type="file" id="admin-stl-file" accept=".stl" style="flex:1; color:var(--text-muted);">
+                <input type="text" id="admin-stl-name" maxlength="60" placeholder="Map name" class="sci-input" style="flex:1; min-width:180px;">
                 <input type="number" id="admin-stl-player" step="any" min="0.001" placeholder="Player height in the file's units" class="sci-input" style="flex:1; min-width:220px;">
                 <button class="sci-btn primary" id="btn-admin-upload-stl" style="padding:10px 16px; font-size:0.85rem;">UPLOAD MAP</button>
               </div>
-              <div id="admin-stl-status" style="font-size:0.85rem; margin-top:10px; color:var(--text-muted);"></div>
+              <div id="admin-stl-status" style="font-size:0.85rem; margin-bottom:12px; color:var(--text-muted);"></div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:0.85rem; color:var(--text-muted);">Saved maps</span>
+                <button class="sci-btn" id="btn-admin-refresh-stl" style="padding:6px 12px; font-size:0.75rem;">REFRESH</button>
+              </div>
+              <div id="admin-stl-list" style="display:flex; flex-direction:column; gap:8px;"></div>
             </div>
 
             <!-- SECTION 3: PLAYER MANAGEMENT (FOR ANYONE IN THE GAME) -->
