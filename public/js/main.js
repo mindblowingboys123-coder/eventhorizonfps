@@ -675,9 +675,12 @@ class EventHorizonGame {
           if (status) status.textContent = 'Admins only.';
           return;
         }
-        if (status) status.textContent = 'Uploading...';
+        const playerSize = parseFloat(document.getElementById('admin-stl-player')?.value);
+        if (status) status.textContent = 'Starting...';
         try {
-          const name = await uploadCustomMap(input && input.files[0], this.auth.profile.name);
+          const name = await uploadCustomMap(input && input.files[0], this.auth.profile.name, playerSize, (msg) => {
+            if (status) status.textContent = msg;
+          });
           if (status) status.textContent = `Uploaded ${name}. Everyone who joins the Custom STL room will get this map.`;
         } catch (err) {
           if (status) status.textContent = 'Upload failed: ' + err.message;
@@ -1247,7 +1250,7 @@ class EventHorizonGame {
         alert('No custom map has been uploaded yet.');
         return;
       }
-      this.maps.custom = buildCustomMap(rec.buffer, rec.name);
+      this.maps.custom = buildCustomMap(rec.buffer, rec.name, rec.playerSize);
       this.customMapLoaded = true;
       this.startMultiplayerMode(roomId);
     } catch (err) {

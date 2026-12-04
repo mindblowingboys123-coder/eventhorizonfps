@@ -450,10 +450,11 @@
                 2B. CUSTOM STL MAP (THE CUSTOM STL ROOM)
               </h4>
               <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
-                Upload an .stl file, 2 MB at most. Everyone who joins the Custom STL room gets this map. Walls and floors use the model's exact triangles.
+                Upload an .stl file, 60 MB at most. Then enter how tall a player is in the file's units, so the map is scaled to the game's 1.7 m player. Everyone who joins the Custom STL room gets this map, and walls and floors use its exact triangles.
               </p>
               <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
                 <input type="file" id="admin-stl-file" accept=".stl" style="flex:1; color:var(--text-muted);">
+                <input type="number" id="admin-stl-player" step="any" min="0.001" placeholder="Player height in the file's units" class="sci-input" style="flex:1; min-width:220px;">
                 <button class="sci-btn primary" id="btn-admin-upload-stl" style="padding:10px 16px; font-size:0.85rem;">UPLOAD MAP</button>
               </div>
               <div id="admin-stl-status" style="font-size:0.85rem; margin-top:10px; color:var(--text-muted);"></div>

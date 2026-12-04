@@ -1,13 +1,15 @@
 // EVENT HORIZON - CUSTOM STL MAPS
-// The admin uploads an .stl file. It is stored as base64 text at maps/current in the Realtime Database,
-// so every player who joins the Custom STL room downloads the same map. Walls, slopes and floors use the
+// The admin uploads an .stl file. It is stored as base64 text in pieces at maps/current in the Realtime
+// Database, so every player who joins the Custom STL room downloads the same map. Walls, slopes and floors use the
 // exact triangles of the model (TriangleWorld), so the player collides with the real shape.
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { getDatabase } from './multiplayer.js';
 
-export const MAX_STL_BYTES = 2 * 1024 * 1024; // 2 MB, about 40,000 triangles
-const TARGET_SIZE = 200;   // the longer horizontal side of the model is scaled to this many metres
+export const MAX_STL_BYTES = 60 * 1024 * 1024; // 60 MB
+const CHUNK_CHARS = 4000000; // base64 text is stored in pieces of this many characters
+const GAME_PLAYER_HEIGHT = 1.7; // a player stands this many metres tall in the game
+const TARGET_SIZE = 200;   // fallback when no player height is given: the longer side becomes this many metres
 const CELL = 4;            // grid cell size for the triangle lookup, in metres
 const MAX_CELLS = 64;      // triangles covering more cells than this go in the always-checked list
 const WALL_LIMIT = 0.5;    // triangles steeper than this (|normal.y| below it) are walls
@@ -36,23 +38,33 @@ function parseStl(buffer) {
   return geo;
 }
 
-// Admin: checks the file, then saves it for everyone
-export async function uploadCustomMap(file, byName) {
+// Admin: checks the file, clears the old map, then saves the new one in pieces
+export async function uploadCustomMap(file, byName, playerSize, onProgress = () => {}) {
   if (!file) throw new Error('Choose an .stl file first.');
   if (!/\.stl$/i.test(file.name)) throw new Error('The file must end in .stl.');
   if (file.size > MAX_STL_BYTES) {
-    throw new Error(`The file is ${(file.size / 1048576).toFixed(1)} MB. The limit is 2 MB.`);
+    throw new Error(`The file is ${(file.size / 1048576).toFixed(1)} MB. The limit is 60 MB.`);
   }
+  if (!(playerSize > 0)) throw new Error("Enter how tall a player is in the file's units first.");
   const buffer = await file.arrayBuffer();
   parseStl(buffer); // throws if the file is not a readable STL
+  const text = toBase64(buffer);
+  const count = Math.ceil(text.length / CHUNK_CHARS);
   const db = await getDatabase();
-  await db.ref('maps/current').set({
+  onProgress('Clearing the old map...');
+  await db.ref('maps/current').remove();
+  await db.ref('maps/current/meta').set({
     name: file.name,
-    data: toBase64(buffer),
+    count,
     bytes: buffer.byteLength,
+    playerSize,
     by: byName || '',
     at: window.firebase.database.ServerValue.TIMESTAMP
   });
+  for (let i = 0; i < count; i++) {
+    onProgress(`Uploading part ${i + 1} of ${count}...`);
+    await db.ref(`maps/current/chunks/${i}`).set(text.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS));
+  }
   return file.name;
 }
 
@@ -61,12 +73,23 @@ export async function fetchCustomMap() {
   const db = await getDatabase();
   const snap = await db.ref('maps/current').once('value');
   const rec = snap.val();
-  if (!rec || typeof rec.data !== 'string') return null;
-  return { name: rec.name || 'Custom map', buffer: fromBase64(rec.data) };
+  if (!rec) return null;
+  // Older uploads kept the whole file in one field
+  if (typeof rec.data === 'string') {
+    return { name: rec.name || 'Custom map', playerSize: rec.playerSize || null, buffer: fromBase64(rec.data) };
+  }
+  if (!rec.meta || !rec.chunks) return null;
+  const parts = [];
+  for (let i = 0; i < rec.meta.count; i++) {
+    const piece = rec.chunks[i];
+    if (typeof piece !== 'string') throw new Error('The uploaded map is incomplete. Upload it again.');
+    parts.push(piece);
+  }
+  return { name: rec.meta.name || 'Custom map', playerSize: rec.meta.playerSize || null, buffer: fromBase64(parts.join('')) };
 }
 
 // Turns STL bytes into a mesh to draw, a triangle world to collide with, and a spawn point
-export function buildCustomMap(buffer, name) {
+export function buildCustomMap(buffer, name, playerSize) {
   const geo = parseStl(buffer);
   const src = geo.attributes.position.array;
 
@@ -80,7 +103,8 @@ export function buildCustomMap(buffer, name) {
     }
   }
   const span = Math.max(max[0] - min[0], max[2] - min[2]) || 1;
-  const s = TARGET_SIZE / span;
+  // The admin's player height sets the scale, so the map is as big as the game's players see it
+  const s = playerSize > 0 ? GAME_PLAYER_HEIGHT / playerSize : TARGET_SIZE / span;
   const cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2, base = min[1];
   const out = new Float32Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
