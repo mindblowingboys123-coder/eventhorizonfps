@@ -843,7 +843,8 @@ class EventHorizonGame {
       this.ropeLine.frustumCulled = false;
       this.scene.add(this.ropeLine);
     }
-    const anchor = g.box.min.clone().add(g.offset);
+    // A box anchor moves with its box; a triangle anchor (custom STL map) is a fixed point
+    const anchor = g.box ? g.box.min.clone().add(g.offset) : g.point.clone();
     const hand = this.camera.localToWorld(new THREE.Vector3(0.2, -0.15, -0.5));
     const pos = this.ropeLine.geometry.attributes.position;
     pos.setXYZ(0, hand.x, hand.y, hand.z);
