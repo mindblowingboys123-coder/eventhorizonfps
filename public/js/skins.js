@@ -120,6 +120,31 @@ export const SKIN_DEFINITIONS = {
     id: 'cyberpunk_horizen', name: "Cyberpunk's Secret Horizen", rarity: 'mythic', cost: 0, unlocked: false, adminOnly: true,
     colors: { armor: 0x0a0a14, secondary: 0x1b1b2f, visor: 0xff2bd6, core: 0x00f0ff },
     description: 'Admin-only neon suit. Only the Overlord can wear it.'
+  },
+  spartan_mjolnir: {
+    id: 'spartan_mjolnir', name: 'Spartan Mjolnir', rarity: 'rare', cost: 700, unlocked: false,
+    colors: { armor: 0x4b5a32, secondary: 0x2b3320, visor: 0xffc857, core: 0xffe9a8 },
+    description: 'Olive-green powered armour with a gold visor, modelled on the Spartan-II look.'
+  },
+  spartan_gold: {
+    id: 'spartan_gold', name: 'Gold Spartan', rarity: 'epic', cost: 1100, unlocked: false,
+    colors: { armor: 0xc9a24a, secondary: 0x3a3a3a, visor: 0xffd966, core: 0xfff1b8 },
+    description: 'Ceremonial gold plating worn by the most decorated Spartans.'
+  },
+  elite_sangheili: {
+    id: 'elite_sangheili', name: 'Elite Sangheili', rarity: 'epic', cost: 1200, unlocked: false,
+    colors: { armor: 0x5b3a7a, secondary: 0x2a1a3d, visor: 0x40e0ff, core: 0xc9f4ff },
+    description: 'Violet and slate battle armour inspired by the Sangheili warrior caste.'
+  },
+  arbiter_crimson: {
+    id: 'arbiter_crimson', name: 'Crimson Arbiter', rarity: 'legendary', cost: 2200, unlocked: false,
+    colors: { armor: 0x8a1c1c, secondary: 0x2b2b2b, visor: 0xff6a3d, core: 0xffb347 },
+    description: 'Blood-red armour of a warrior who has earned a command role.'
+  },
+  cortana_blue: {
+    id: 'cortana_blue', name: 'Cortana Blue', rarity: 'mythic', cost: 3800, unlocked: false,
+    colors: { armor: 0x1e5f9e, secondary: 0xdfe9f5, visor: 0x6ee7ff, core: 0xffffff },
+    description: 'Bright blue-and-white frame that glows like an AI core.'
   }
 };
 
