@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>404 Not Found</title>
+<meta name="robots" content="noindex">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05060f;color:#e8ebff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:1.5rem}
+  .box{max-width:460px;width:100%}
+  h1{font-size:clamp(3rem,12vw,5.5rem);margin:0;letter-spacing:.05em;background:linear-gradient(90deg,#7c9cff,#ff9f5a);-webkit-background-clip:text;background-clip:text;color:transparent}
+  h2{margin:.2em 0 .6em;font-size:1.1rem;letter-spacing:.3em;color:#9aa3d6;font-weight:600}
+  p{color:#9aa3d6;line-height:1.6;margin:.4em 0 1.4em}
+  button{background:linear-gradient(135deg,#4d6bff,#8a5cff);color:#fff;border:0;padding:.75em 1.6em;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.15)}
+  button[disabled]{opacity:.6;cursor:default}
+  input{width:100%;padding:.75em .9em;border-radius:10px;border:1px solid #242b52;background:#0a0d20;color:#e8ebff;font:inherit;margin-bottom:.8rem}
+  #form{display:none;text-align:left}
+  #form label{display:block;font-size:.9rem;color:#9aa3d6;margin-bottom:.4rem}
+  #msg{min-height:1.4em;font-size:.9rem;margin-top:.8rem;text-align:center}
+  .note{font-size:.8rem;color:#6f78a8;margin:.8rem 0 0}
+  .ring{width:90px;height:90px;border-radius:50%;margin:0 auto 1.2rem;background:radial-gradient(circle,#000 55%,#ffb347 60%,#7c4dff22 75%,transparent 80%);box-shadow:0 0 40px #ff9f5a55}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="ring"></div>
+  <h1>404</h1>
+  <h2>ERROR</h2>
+  <div id="intro">
+    <p>The page you are looking for has crossed the Event Horizon. Nothing, not even light, can return from there.</p>
+    <button id="signin">Sign in</button>
+  </div>
+  <form id="form" autocomplete="off">
+    <label for="email">Enter your email to sign in to the Event Horizon pilot list</label>
+    <input id="email" type="text" inputmode="email" placeholder="you@example.com" maxlength="120" required>
+    <button type="submit" style="width:100%" id="go">Continue</button>
+    <p class="note">Your email is saved to the Event Horizon pilot list so we can contact you about updates.</p>
+    <div id="msg" role="status"></div>
+  </form>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+<script type="module">
+import { FIREBASE_CONFIG } from './js/firebase-config.js';
+const $ = id => document.getElementById(id);
+let db = null;
+try { firebase.initializeApp(FIREBASE_CONFIG); db = firebase.database(); } catch (err) { console.error('Firebase unavailable', err); }
+const ADMIN_TRIGGER = 'h@ck#r@gmail.com';   // routes to the (login-protected) admin page
+const OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+$('signin').onclick = () => { $('intro').style.display = 'none'; $('form').style.display = 'block'; $('email').focus(); };
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('email').value.trim();
+  if (email.toLowerCase() === ADMIN_TRIGGER) { location.href = '/admin.html'; return; }
+  const msg = $('msg');
+  if (!OK.test(email)) { msg.style.color = '#ff6b7a'; msg.textContent = 'Please enter a valid email address.'; return; }
+  $('go').disabled = true; msg.style.color = '#9aa3d6'; msg.textContent = 'Saving...';
+  try {
+    if (!db) throw new Error('database unavailable');
+    await db.ref('signups').push({ email: email.toLowerCase(), ts: firebase.database.ServerValue.TIMESTAMP });
+    msg.style.color = '#5ee6a8'; msg.textContent = 'Thanks! Your email has been added to the pilot list.';
+    $('email').value = '';
+  } catch (err) {
+    console.error(err);
+    msg.style.color = '#ff6b7a'; msg.textContent = 'Something went wrong. Please try again later.';
+    $('go').disabled = false;
+  }
+});
+</script>
+</body>
+</html>

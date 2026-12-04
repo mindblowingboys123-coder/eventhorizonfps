@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin</title>
+<meta name="robots" content="noindex">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#05060f;color:#e8ebff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:1.5rem}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{margin:0 0 1rem}
+  .card{background:#0e1226;border:1px solid #242b52;border-radius:14px;padding:1.2rem;margin-bottom:1rem}
+  input{width:100%;padding:.7em .9em;border-radius:10px;border:1px solid #242b52;background:#0a0d20;color:#e8ebff;font:inherit;margin-bottom:.7rem}
+  button{background:linear-gradient(135deg,#4d6bff,#8a5cff);color:#fff;border:0;padding:.65em 1.2em;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid #242b52}
+  table{width:100%;border-collapse:collapse;font-size:.95rem}
+  td,th{text-align:left;padding:.45rem .5rem;border-bottom:1px solid #242b52}
+  th{color:#9aa3d6;font-weight:600}
+  #err{color:#ff6b7a;min-height:1.3em;font-size:.9rem}
+  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:.8rem}
+  #panel{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Admin</h1>
+  <div class="card" id="login">
+    <p style="margin-top:0;color:#9aa3d6">Sign in with the admin account to view the pilot list.</p>
+    <input id="em" type="email" placeholder="Admin email" autocomplete="username">
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="lg">Sign in</button>
+    <div id="err"></div>
+  </div>
+  <div class="card" id="panel">
+    <div class="row"><b id="count"></b><span><button class="ghost" id="csv">Download CSV</button> <button class="ghost" id="out">Sign out</button></span></div>
+    <table><thead><tr><th>#</th><th>Email</th><th>Signed up</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+<script type="module">
+import { FIREBASE_CONFIG } from './js/firebase-config.js';
+firebase.initializeApp(FIREBASE_CONFIG);
+const auth = firebase.auth(), db = firebase.database();
+const $ = id => document.getElementById(id);
+const ADMIN_EMAILS = ['mindblowingboys123@gmail.com'];   // same admin as the game
+let data = [];
+
+function isAdmin(u){ return !!(u && u.email && u.emailVerified && ADMIN_EMAILS.includes(u.email.toLowerCase())); }
+
+async function load(){
+  const snap = await db.ref('signups').orderByChild('ts').once('value');
+  data = []; snap.forEach(c => { const v = c.val(); data.push({ email: String(v.email), ts: Number(v.ts) || 0 }); });
+  data.reverse();
+  $('count').textContent = data.length + ' email' + (data.length === 1 ? '' : 's');
+  const rows = $('rows'); rows.innerHTML = '';
+  data.forEach((d, i) => {
+    const tr = document.createElement('tr');
+    [data.length - i, d.email, d.ts ? new Date(d.ts).toLocaleString() : ''].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+    rows.appendChild(tr);
+  });
+}
+
+auth.onAuthStateChanged(async u => {
+  if (isAdmin(u)) {
+    try { await load(); $('login').style.display = 'none'; $('panel').style.display = 'block'; }
+    catch (e) { $('err').textContent = 'Could not load the list: ' + e.message; }
+  } else {
+    $('panel').style.display = 'none'; $('login').style.display = 'block';
+    if (u) { $('err').textContent = 'That account is not an admin.'; auth.signOut(); }
+  }
+});
+$('lg').onclick = async () => {
+  $('err').textContent = '';
+  try { await auth.signInWithEmailAndPassword($('em').value.trim(), $('pw').value); }
+  catch (e) { $('err').textContent = 'Sign-in failed.'; }
+};
+$('out').onclick = () => auth.signOut();
+$('csv').onclick = () => {
+  const esc = s => '"' + String(s).replace(/"/g, '""') + '"';
+  const csv = 'email,signed_up\n' + data.map(d => esc(d.email) + ',' + esc(d.ts ? new Date(d.ts).toISOString() : '')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'pilot-emails.csv'; a.click();
+};
+</script>
+</body>
+</html>

@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <script>
+    /* Direct visits show the 404 page; the study-hub launcher sets __EH_HUB before the page runs. */
+    if (!window.__EH_HUB && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.stop && window.stop(); location.replace('/gate.html'); }
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EVENT HORIZON // 3D Sci-Fi FPS</title>
   <link rel="stylesheet" href="css/style.css">
