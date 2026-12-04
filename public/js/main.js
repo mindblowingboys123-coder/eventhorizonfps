@@ -11,6 +11,7 @@ import { CtfManager } from './ctf.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
+import { fetchCustomMap, buildCustomMap, uploadCustomMap } from './custommap.js';
 import { MultiplayerClient } from './multiplayer.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
@@ -664,6 +665,26 @@ class EventHorizonGame {
     });
 
     // Admin Global Broadcast
+    // Admin: upload an STL file as the custom map
+    const btnStl = document.getElementById('btn-admin-upload-stl');
+    if (btnStl) {
+      btnStl.addEventListener('click', async () => {
+        const status = document.getElementById('admin-stl-status');
+        const input = document.getElementById('admin-stl-file');
+        if (!(this.auth.profile && this.auth.profile.isAdmin)) {
+          if (status) status.textContent = 'Admins only.';
+          return;
+        }
+        if (status) status.textContent = 'Uploading...';
+        try {
+          const name = await uploadCustomMap(input && input.files[0], this.auth.profile.name);
+          if (status) status.textContent = `Uploaded ${name}. Everyone who joins the Custom STL room will get this map.`;
+        } catch (err) {
+          if (status) status.textContent = 'Upload failed: ' + err.message;
+        }
+      });
+    }
+
     const btnBroadcast = document.getElementById('btn-admin-send-broadcast');
     if (btnBroadcast) {
       btnBroadcast.addEventListener('click', () => {
@@ -1218,7 +1239,27 @@ class EventHorizonGame {
     this.sound.resume();
   }
 
+  // The custom STL room downloads the uploaded map first, then joins
+  async loadCustomMap(roomId) {
+    try {
+      const rec = await fetchCustomMap();
+      if (!rec) {
+        alert('No custom map has been uploaded yet.');
+        return;
+      }
+      this.maps.custom = buildCustomMap(rec.buffer, rec.name);
+      this.customMapLoaded = true;
+      this.startMultiplayerMode(roomId);
+    } catch (err) {
+      alert('Could not load the custom map: ' + err.message);
+    }
+  }
+
   startMultiplayerMode(roomId = 'world-hub') {
+    if (roomId === 'custom-stl' && !this.customMapLoaded) {
+      this.loadCustomMap(roomId);
+      return;
+    }
     this.gameState = 'MULTIPLAYER';
     this.resetVitals();
     this.equipChosenWeapon();
@@ -1231,6 +1272,7 @@ class EventHorizonGame {
     if (roomId === 'halo-city') mapId = 'halo';
     if (roomId === 'dogfight') mapId = 'dogfight';
     if (roomId === 'twin-halls' || roomId === 'ctf-twin') mapId = 'twin';
+    if (roomId === 'custom-stl') mapId = 'custom';
 
     const mapData = this.maps.loadMap(mapId);
     this.controls.setColliders(mapData.colliders);
@@ -1256,6 +1298,7 @@ class EventHorizonGame {
 
   returnToMenu() {
     this.gameState = 'MENU';
+    this.customMapLoaded = false; // the next join downloads the map again
     this.controls.unlock();
     this.multiplayer.disconnect();
     this.gadgets.clearAll();

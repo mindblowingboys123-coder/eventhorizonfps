@@ -46,6 +46,7 @@ export class MapManager {
     this.colliders = [];
     this.animatedObjects = [];
     this.currentMapId = 'singularity';
+    this.custom = null; // the uploaded STL map, set by main.js before the custom room is joined
   }
 
   loadMap(mapId = 'singularity') {
@@ -84,6 +85,9 @@ export class MapManager {
       case 'twin':
         spawnPoints = this.buildTwinHalls(mapGroup);
         break;
+      case 'custom':
+        spawnPoints = this.buildCustom(mapGroup);
+        break;
       case 'singularity':
       default:
         spawnPoints = this.buildSingularityCore(mapGroup);
@@ -100,6 +104,15 @@ export class MapManager {
       colliders: this.colliders,
       spawnPoints: spawnPoints
     };
+  }
+
+  // The uploaded STL map: its mesh, and its triangles as the collision world
+  buildCustom(group) {
+    const c = this.custom;
+    if (!c) return [{ x: 0, y: 4, z: 0 }];
+    group.add(c.mesh);
+    this.colliders.world = c.world;
+    return [c.spawn];
   }
 
   // ========================================================
@@ -969,7 +982,7 @@ export class MapManager {
   startLandscape(mapGroup, mapId) {
     const cfg = LANDSCAPE[mapId] || LANDSCAPE.singularity;
     // The first map (Singularity Core) gets no landscape floor, only its own platforms
-    if (mapId === 'singularity' || mapId === 'dogfight') {
+    if (mapId === 'singularity' || mapId === 'dogfight' || mapId === 'custom') {
       this.endless = null;
       this.scene.fog = null;
       return;

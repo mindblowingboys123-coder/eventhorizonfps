@@ -188,6 +188,8 @@ export class FPSControls {
 
   setColliders(colliders) {
     this.colliders = colliders || [];
+    // A custom STL map carries its triangle world on the collider list
+    this.triWorld = (colliders && colliders.world) || null;
   }
 
   update(delta) {
@@ -361,6 +363,21 @@ export class FPSControls {
       else if (least === pushR) { allowedX = maxX; this.velocity.x = Math.max(0, this.velocity.x); }
       else if (least === pushB) { allowedZ = minZ; this.velocity.z = Math.min(0, this.velocity.z); }
       else { allowedZ = maxZ; this.velocity.z = Math.max(0, this.velocity.z); }
+    }
+
+    // Exact triangles of a custom STL map: walls, slopes and floors
+    if (this.triWorld) {
+      const r = this.triWorld.resolve(allowedX, allowedY - this.currentHeight, allowedZ, playerRadius, this.currentHeight + 0.2, STEP_UP_HEIGHT);
+      allowedX = r.x;
+      allowedZ = r.z;
+      if (r.hitX) this.velocity.x = 0;
+      if (r.hitZ) this.velocity.z = 0;
+      if (r.onGround && this.velocity.y <= 0) {
+        allowedY = r.feet + this.currentHeight;
+        this.velocity.y = 0;
+        onGround = true;
+        landedBox = null;
+      }
     }
 
     // Fall to void reset safety check

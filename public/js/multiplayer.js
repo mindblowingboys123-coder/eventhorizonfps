@@ -14,7 +14,8 @@ const ROOMS = {
   'halo-city':     { name: 'Halo City River District', map: 'halo' },
   'dogfight':      { name: 'Dogfight - Red vs Blue', map: 'dogfight' },
   'twin-halls':    { name: 'Twin Halls Arena', map: 'twin' },
-  'ctf-twin':      { name: 'Twin Halls - Capture the Flag', map: 'twin' }
+  'ctf-twin':      { name: 'Twin Halls - Capture the Flag', map: 'twin' },
+  'custom-stl':    { name: 'Custom STL Map', map: 'custom' }
 };
 
 // Dogfight rounds
@@ -90,7 +91,7 @@ function loadDatabaseSDK() {
   });
 }
 
-async function getDatabase() {
+export async function getDatabase() {
   const started = Date.now();
   while (!(window.firebase && window.firebase.apps && window.firebase.apps.length)) {
     if (Date.now() - started > 15000) {

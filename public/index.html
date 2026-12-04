@@ -10,7 +10,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
     }
   }
   </script>
@@ -256,6 +257,16 @@
 
               <div class="server-item">
                 <div class="server-info">
+                  <h4>Custom STL Map</h4>
+                  <div class="server-meta">
+                    <span>MAP: Uploaded by the admin</span>
+                    <span style="color:var(--primary-cyan);" class="srv-count">ONLINE PILOTS: ...</span>
+                  </div>
+                </div>
+                <button class="sci-btn btn-join-room" data-room="custom-stl">JOIN ARENA</button>
+
+              <div class="server-item">
+                <div class="server-info">
                   <h4>Cyber Void Jump Arena</h4>
                   <div class="server-meta">
                     <span>MAP: Cyber Neon Platforms</span>
@@ -430,6 +441,21 @@
                   🌆 Halo City
                 </button>
               </div>
+            </div>
+
+            <!-- SECTION 2B: CUSTOM STL MAP (SHARED BY THE CUSTOM STL ROOM) -->
+            <div style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.3); border-radius:6px; padding:16px; margin-bottom:20px;">
+              <h4 style="font-family:var(--font-display); color:#ffd166; letter-spacing:1px; margin-bottom:12px;">
+                2B. CUSTOM STL MAP (THE CUSTOM STL ROOM)
+              </h4>
+              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+                Upload an .stl file, 2 MB at most. Everyone who joins the Custom STL room gets this map. Walls and floors use the model's exact triangles.
+              </p>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <input type="file" id="admin-stl-file" accept=".stl" style="flex:1; color:var(--text-muted);">
+                <button class="sci-btn primary" id="btn-admin-upload-stl" style="padding:10px 16px; font-size:0.85rem;">UPLOAD MAP</button>
+              </div>
+              <div id="admin-stl-status" style="font-size:0.85rem; margin-top:10px; color:var(--text-muted);"></div>
             </div>
 
             <!-- SECTION 3: PLAYER MANAGEMENT (FOR ANYONE IN THE GAME) -->
