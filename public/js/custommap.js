@@ -184,19 +184,25 @@ export function buildCustomMap(buffer, name, playerSize, orient = {}) {
     new THREE.MeshStandardMaterial({ color: 0x9aa6b8, roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide })
   );
   const world = new TriangleWorld(out);
-  // Spawn on the floor nearest the middle of the map (the centre may be a hole or a wall)
-  let spawn = null;
-  let bestD = Infinity;
+  // Spawn on the floor nearest the middle of the map (the centre may be a hole or a wall).
+  // Skip spots with something overhead: the floor under a roof or overhang is not a place to start.
+  const up = new THREE.Vector3(0, 1, 0);
+  const candidates = [];
   for (let x = -100; x <= 100; x += 5) {
     for (let z = -100; z <= 100; z += 5) {
-      const y = world.topAt(x, z);
-      const d = x * x + z * z;
-      if (y !== null && d < bestD) {
-        bestD = d;
-        spawn = { x, y: y + 2, z };
-      }
+      const y = world.topFloorAt(x, z);
+      if (y !== null) candidates.push({ x, y, z, d: x * x + z * z });
     }
   }
+  candidates.sort((a, b) => a.d - b.d);
+  let spawn = null;
+  for (const c of candidates) {
+    const headroom = world.raycast(new THREE.Vector3(c.x, c.y + 0.1, c.z), up, 2.5);
+    if (headroom) continue;
+    spawn = { x: c.x, y: c.y + 2, z: c.z };
+    break;
+  }
+  if (!spawn && candidates.length) spawn = { x: candidates[0].x, y: candidates[0].y + 2, z: candidates[0].z };
   if (!spawn) spawn = { x: 0, y: 10, z: 0 };
   return { mesh, world, spawn, name };
 }
@@ -209,6 +215,7 @@ export class TriangleWorld {
     const n = pos.length / 9;
     this.count = n;
     this.steep = new Uint8Array(n); // 0 = floor, 1 = wall, 2 = degenerate (ignored)
+    this.faceUp = new Uint8Array(n); // 1 = normal points up (a top surface), 0 = underside
     this.cells = new Map();
     this.large = [];
     this.tri = new THREE.Triangle();
@@ -226,6 +233,7 @@ export class TriangleWorld {
       const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
       if (nl < 1e-9) { this.steep[t] = 2; continue; }
       this.steep[t] = Math.abs(ny) / nl < WALL_LIMIT ? 1 : 0;
+      this.faceUp[t] = ny > 0 ? 1 : 0;
 
       const ix0 = Math.floor(Math.min(ax, bx, cx) / CELL), ix1 = Math.floor(Math.max(ax, bx, cx) / CELL);
       const iz0 = Math.floor(Math.min(az, bz, cz) / CELL), iz1 = Math.floor(Math.max(az, bz, cz) / CELL);
@@ -311,6 +319,17 @@ export class TriangleWorld {
     let best = null;
     for (const t of this.near(x, z, 0.01)) {
       if (this.steep[t] !== 0) continue;
+      const y = this.heightAt(t, x, z);
+      if (y !== null && (best === null || y > best)) best = y;
+    }
+    return best;
+  }
+
+  // Highest walkable top surface at x, z (undersides of roofs and overhangs are not counted)
+  topFloorAt(x, z) {
+    let best = null;
+    for (const t of this.near(x, z, 0.01)) {
+      if (this.steep[t] !== 0 || this.faceUp[t] !== 1) continue;
       const y = this.heightAt(t, x, z);
       if (y !== null && (best === null || y > best)) best = y;
     }
