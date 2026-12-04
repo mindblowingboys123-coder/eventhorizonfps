@@ -227,7 +227,12 @@ export class FPSControls {
       const target = this.grapple.box ? this.grapple.box.min.clone().add(this.grapple.offset) : this.grapple.point;
       const toTarget = target.clone().sub(this.camera.position);
       const dist = toTarget.length();
-      if (dist < GRAPPLE_STOP) {
+      // Blocked by a wall or the floor on the way: the pull never moves us, so let go
+      // instead of hanging in mid-air
+      const moved = this.grapple.last ? this.camera.position.distanceTo(this.grapple.last) : Infinity;
+      this.grapple.last = this.camera.position.clone();
+      this.grapple.stall = moved < 0.02 ? (this.grapple.stall || 0) + delta : 0;
+      if (dist < GRAPPLE_STOP || this.grapple.stall > 0.25) {
         this.releaseGrapple();
       } else {
         this.velocity.copy(toTarget.multiplyScalar(1 / dist)).multiplyScalar(Math.min(GRAPPLE_PULL, 20 + dist * 2));
