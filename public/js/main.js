@@ -11,7 +11,7 @@ import { CtfManager } from './ctf.js';
 import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
-import { fetchActiveMap, buildCustomMap, uploadCustomMap, listCustomMaps, setActiveMap, deleteCustomMap } from './custommap.js';
+import { fetchActiveMap, buildCustomMap, uploadCustomMap, listCustomMaps, setActiveMap, deleteCustomMap, setMapOrientation } from './custommap.js';
 import { MultiplayerClient } from './multiplayer.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
@@ -1273,7 +1273,9 @@ class EventHorizonGame {
         title.textContent = m.name + (m.id === active ? '  (ACTIVE)' : '');
         const detail = document.createElement('div');
         detail.style.color = 'var(--text-muted)';
-        detail.textContent = `${(m.bytes / 1048576).toFixed(1)} MB · player = ${m.playerSize} units · by ${m.by || 'admin'}`;
+        const up = m.up || 'y';
+        const turn = m.turn || 0;
+        detail.textContent = `${(m.bytes / 1048576).toFixed(1)} MB · player = ${m.playerSize} units · ${up.toUpperCase()}-up · turned ${turn}° · by ${m.by || 'admin'}`;
         info.appendChild(title);
         info.appendChild(detail);
         const use = document.createElement('button');
@@ -1289,8 +1291,26 @@ class EventHorizonGame {
         del.dataset.id = m.id;
         del.textContent = 'DELETE';
         del.style.cssText = 'padding:6px 12px; font-size:0.75rem;';
+        const turnBtn = document.createElement('button');
+        turnBtn.className = 'sci-btn';
+        turnBtn.dataset.action = 'turn';
+        turnBtn.dataset.id = m.id;
+        turnBtn.dataset.up = up;
+        turnBtn.dataset.turn = String(turn);
+        turnBtn.textContent = 'TURN 90°';
+        turnBtn.style.cssText = 'padding:6px 12px; font-size:0.75rem;';
+        const upBtn = document.createElement('button');
+        upBtn.className = 'sci-btn';
+        upBtn.dataset.action = 'up';
+        upBtn.dataset.id = m.id;
+        upBtn.dataset.up = up;
+        upBtn.dataset.turn = String(turn);
+        upBtn.textContent = up === 'z' ? 'Y-UP' : 'Z-UP';
+        upBtn.style.cssText = 'padding:6px 12px; font-size:0.75rem;';
         row.appendChild(info);
         row.appendChild(use);
+        row.appendChild(turnBtn);
+        row.appendChild(upBtn);
         row.appendChild(del);
         box.appendChild(row);
       }
@@ -1302,6 +1322,12 @@ class EventHorizonGame {
           if (btn.dataset.action === 'use') {
             await setActiveMap(id);
             if (status) status.textContent = 'That map is now the one the Custom STL room plays.';
+          } else if (btn.dataset.action === 'turn') {
+            await setMapOrientation(id, { up: btn.dataset.up || 'y', turn: (Number(btn.dataset.turn) + 90) % 360 });
+            if (status) status.textContent = 'Turned. It applies the next time someone joins the Custom STL room.';
+          } else if (btn.dataset.action === 'up') {
+            await setMapOrientation(id, { up: btn.dataset.up === 'z' ? 'y' : 'z', turn: Number(btn.dataset.turn) || 0 });
+            if (status) status.textContent = 'Changed which axis is up. It applies the next time someone joins the Custom STL room.';
           } else if (btn.dataset.action === 'delete') {
             if (!confirm('Delete this map for everyone? This cannot be undone.')) return;
             await deleteCustomMap(id);
@@ -1325,7 +1351,7 @@ class EventHorizonGame {
         alert('No custom map is active yet. The admin needs to pick one.');
         return;
       }
-      this.maps.custom = buildCustomMap(rec.buffer, rec.name, rec.playerSize);
+      this.maps.custom = buildCustomMap(rec.buffer, rec.name, rec.playerSize, { up: rec.up, turn: rec.turn });
       this.customMapLoaded = true;
       this.startMultiplayerMode(roomId);
     } catch (err) {

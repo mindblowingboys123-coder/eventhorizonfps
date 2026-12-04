@@ -83,6 +83,12 @@ export async function listCustomMaps() {
   return { active: activeSnap.val() || null, maps };
 }
 
+// Admin: changes how a saved map faces. It applies the next time someone joins the room.
+export async function setMapOrientation(id, { up, turn }) {
+  const db = await getDatabase();
+  await db.ref(`mapList/${id}`).update({ up, turn });
+}
+
 // Admin: the map the Custom STL room plays
 export async function setActiveMap(id) {
   const db = await getDatabase();
@@ -116,13 +122,40 @@ export async function fetchActiveMap() {
     if (typeof chunks[i] !== 'string') throw new Error('That map is incomplete. Delete it and upload it again.');
     parts.push(chunks[i]);
   }
-  return { name: meta.name || 'Custom map', playerSize: meta.playerSize || null, buffer: fromBase64(parts.join('')) };
+  return {
+    name: meta.name || 'Custom map',
+    playerSize: meta.playerSize || null,
+    up: meta.up || 'y',
+    turn: meta.turn || 0,
+    buffer: fromBase64(parts.join(''))
+  };
+}
+
+// Turns the model to face the way the admin chose: a Z-up model is stood up, then it turns in 90-degree steps
+function orientPositions(src, { up = 'y', turn = 0 } = {}) {
+  const out = new Float32Array(src.length);
+  const a = ((Number(turn) || 0) * Math.PI) / 180;
+  const c = Math.cos(a), s = Math.sin(a);
+  for (let i = 0; i < src.length; i += 3) {
+    let x = src[i], y = src[i + 1], z = src[i + 2];
+    if (up === 'z') {
+      // Turn -90 degrees about x: Z-up becomes Y-up
+      const ny = z;
+      z = -y;
+      y = ny;
+    }
+    // Turn about the up axis
+    out[i] = x * c + z * s;
+    out[i + 1] = y;
+    out[i + 2] = -x * s + z * c;
+  }
+  return out;
 }
 
 // Turns STL bytes into a mesh to draw, a triangle world to collide with, and a spawn point
-export function buildCustomMap(buffer, name, playerSize) {
+export function buildCustomMap(buffer, name, playerSize, orient = {}) {
   const geo = parseStl(buffer);
-  const src = geo.attributes.position.array;
+  const src = orientPositions(geo.attributes.position.array, orient);
 
   // Fit the model: centred on x and z, feet on y = 0, longest horizontal side = TARGET_SIZE
   const min = [Infinity, Infinity, Infinity];
