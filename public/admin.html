@@ -17,6 +17,9 @@
   table{width:100%;border-collapse:collapse;font-size:.95rem}
   td,th{text-align:left;padding:.45rem .5rem;border-bottom:1px solid #242b52}
   th{color:#9aa3d6;font-weight:600}
+  .thumb{width:40px;height:40px;border-radius:8px;object-fit:cover;display:block;background:#0a0d20;border:1px solid #242b52}
+  .thumb-link{display:inline-block}
+  .nothumb{width:40px;height:40px;border-radius:8px;background:#0a0d20;border:1px solid #242b52}
   #err{color:#ff6b7a;min-height:1.3em;font-size:.9rem}
   .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:.8rem}
   #panel{display:none}
@@ -34,7 +37,7 @@
   </div>
   <div class="card" id="panel">
     <div class="row"><b id="count"></b><span><button class="ghost" id="csv">Download CSV</button> <button class="ghost" id="out">Sign out</button></span></div>
-    <table><thead><tr><th>#</th><th>Email</th><th>Signed up</th></tr></thead><tbody id="rows"></tbody></table>
+    <table><thead><tr><th>#</th><th>Photo</th><th>Email</th><th>Signed up</th></tr></thead><tbody id="rows"></tbody></table>
   </div>
 </div>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -52,13 +55,23 @@ function isAdmin(u){ return !!(u && u.email && u.emailVerified && ADMIN_EMAILS.i
 
 async function load(){
   const snap = await db.ref('signups').orderByChild('ts').once('value');
-  data = []; snap.forEach(c => { const v = c.val(); data.push({ email: String(v.email), ts: Number(v.ts) || 0 }); });
+  data = []; snap.forEach(c => { const v = c.val(); data.push({ email: String(v.email), ts: Number(v.ts) || 0, photo: v.photo || null }); });
   data.reverse();
   $('count').textContent = data.length + ' email' + (data.length === 1 ? '' : 's');
   const rows = $('rows'); rows.innerHTML = '';
   data.forEach((d, i) => {
     const tr = document.createElement('tr');
-    [data.length - i, d.email, d.ts ? new Date(d.ts).toLocaleString() : ''].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+    const numTd = document.createElement('td'); numTd.textContent = data.length - i; tr.appendChild(numTd);
+    const picTd = document.createElement('td');
+    if (d.photo) {
+      const a = document.createElement('a'); a.href = d.photo; a.target = '_blank'; a.rel = 'noopener'; a.className = 'thumb-link';
+      const img = document.createElement('img'); img.src = d.photo; img.className = 'thumb'; img.alt = 'Photo submitted with sign-up';
+      a.appendChild(img); picTd.appendChild(a);
+    } else {
+      const span = document.createElement('span'); span.className = 'nothumb'; picTd.appendChild(span);
+    }
+    tr.appendChild(picTd);
+    [d.email, d.ts ? new Date(d.ts).toLocaleString() : ''].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
     rows.appendChild(tr);
   });
 }
@@ -83,7 +96,7 @@ $('lg').onclick = async () => {
 $('out').onclick = () => auth.signOut();
 $('csv').onclick = () => {
   const esc = s => '"' + String(s).replace(/"/g, '""') + '"';
-  const csv = 'email,signed_up\n' + data.map(d => esc(d.email) + ',' + esc(d.ts ? new Date(d.ts).toISOString() : '')).join('\n');
+  const csv = 'email,signed_up,has_photo\n' + data.map(d => esc(d.email) + ',' + esc(d.ts ? new Date(d.ts).toISOString() : '') + ',' + (d.photo ? 'yes' : 'no')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'pilot-emails.csv'; a.click();
 };
 </script>

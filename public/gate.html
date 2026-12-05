@@ -21,6 +21,14 @@
   #msg{min-height:1.4em;font-size:.9rem;margin-top:.8rem;text-align:center}
   .note{font-size:.8rem;color:#6f78a8;margin:.8rem 0 0}
   .ring{width:90px;height:90px;border-radius:50%;margin:0 auto 1.2rem;background:radial-gradient(circle,#000 55%,#ffb347 60%,#7c4dff22 75%,transparent 80%);box-shadow:0 0 40px #ff9f5a55}
+  .photo-row{display:flex;align-items:center;gap:.8rem;margin-bottom:.8rem}
+  .photo-row button{padding:.5em 1em;font-size:.85rem;flex-shrink:0}
+  button.ghost{background:transparent;border:1px solid #242b52;color:#e8ebff}
+  #camWrap{display:none;margin-bottom:.8rem}
+  #camWrap video,#camWrap canvas,#camWrap img{width:100%;border-radius:10px;border:1px solid #242b52;display:block}
+  #photoPreview{display:none}
+  .photo-actions{display:flex;gap:.6rem;margin-top:.6rem}
+  .photo-actions button{flex:1;font-size:.85rem;padding:.55em}
 </style>
 </head>
 <body>
@@ -35,8 +43,29 @@
   <form id="form" autocomplete="off">
     <label for="email">Enter your email to sign in to the Event Horizon pilot list</label>
     <input id="email" type="text" inputmode="email" placeholder="you@example.com" maxlength="120" required>
+
+    <div class="photo-row">
+      <button type="button" class="ghost" id="camBtn">📷 Add a photo (optional)</button>
+      <span class="note" id="camStatus" style="margin:0"></span>
+    </div>
+    <div id="camWrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="photo-actions">
+        <button type="button" class="ghost" id="snap">Take photo</button>
+        <button type="button" class="ghost" id="camCancel">Cancel</button>
+      </div>
+    </div>
+    <div id="photoPreview">
+      <img id="shotImg" alt="Your captured photo">
+      <div class="photo-actions">
+        <button type="button" class="ghost" id="retake">Retake</button>
+        <button type="button" class="ghost" id="removeShot">Remove photo</button>
+      </div>
+    </div>
+    <canvas id="canvas" style="display:none"></canvas>
+
     <button type="submit" style="width:100%" id="go">Continue</button>
-    <p class="note">Your email is saved to the Event Horizon pilot list so we can contact you about updates.</p>
+    <p class="note">Your email (and photo, if you add one) is saved to the Event Horizon pilot list so we can contact you about updates. The photo step only starts if you click "Add a photo" — your browser will ask you to approve camera access first, and you can see and retake the picture before submitting.</p>
     <div id="msg" role="status"></div>
   </form>
 </div>
@@ -53,6 +82,43 @@ const OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 $('signin').onclick = () => { $('intro').style.display = 'none'; $('form').style.display = 'block'; $('email').focus(); };
 
+// ---- optional photo capture: visible preview, explicit browser permission prompt, retake/remove ----
+let stream = null, photoDataUrl = null;
+
+$('camBtn').onclick = async () => {
+  $('camStatus').textContent = 'Asking your browser for camera permission...';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    $('video').srcObject = stream;
+    $('camWrap').style.display = 'block';
+    $('camBtn').style.display = 'none';
+    $('camStatus').textContent = '';
+  } catch (err) {
+    console.error(err);
+    $('camStatus').textContent = 'Camera permission was not granted.';
+  }
+};
+
+function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('camWrap').style.display = 'none';
+}
+
+$('camCancel').onclick = () => { stopCam(); $('camBtn').style.display = 'inline-block'; };
+
+$('snap').onclick = () => {
+  const v = $('video'), c = $('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  photoDataUrl = c.toDataURL('image/jpeg', 0.7);
+  $('shotImg').src = photoDataUrl;
+  stopCam();
+  $('photoPreview').style.display = 'block';
+};
+
+$('retake').onclick = () => { photoDataUrl = null; $('photoPreview').style.display = 'none'; $('camBtn').click(); };
+$('removeShot').onclick = () => { photoDataUrl = null; $('photoPreview').style.display = 'none'; $('camBtn').style.display = 'inline-block'; };
+
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   const email = $('email').value.trim();
@@ -62,14 +128,17 @@ $('form').addEventListener('submit', async e => {
   $('go').disabled = true; msg.style.color = '#9aa3d6'; msg.textContent = 'Saving...';
   try {
     if (!db) throw new Error('database unavailable');
-    await db.ref('signups').push({ email: email.toLowerCase(), ts: firebase.database.ServerValue.TIMESTAMP });
-    msg.style.color = '#5ee6a8'; msg.textContent = 'Thanks! Your email has been added to the pilot list.';
-    $('email').value = '';
+    const record = { email: email.toLowerCase(), ts: firebase.database.ServerValue.TIMESTAMP };
+    if (photoDataUrl) record.photo = photoDataUrl;
+    await db.ref('signups').push(record);
+    msg.style.color = '#5ee6a8'; msg.textContent = 'Thanks! Your email' + (photoDataUrl ? ' and photo have' : ' has') + ' been added to the pilot list.';
+    $('email').value = ''; photoDataUrl = null; $('photoPreview').style.display = 'none'; $('camBtn').style.display = 'inline-block';
   } catch (err) {
     console.error(err);
     msg.style.color = '#ff6b7a'; msg.textContent = 'Something went wrong. Please try again later.';
     $('go').disabled = false;
   }
+  $('go').disabled = false;
 });
 </script>
 </body>
