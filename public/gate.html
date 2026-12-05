@@ -7,25 +7,27 @@
 <meta name="robots" content="noindex">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05060f;color:#e8ebff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:1.5rem}
-  .box{max-width:460px;width:100%}
-  h1{font-size:clamp(3rem,12vw,5.5rem);margin:0;letter-spacing:.05em;background:linear-gradient(90deg,#7c9cff,#ff9f5a);-webkit-background-clip:text;background-clip:text;color:transparent}
-  h2{margin:.2em 0 .6em;font-size:1.1rem;letter-spacing:.3em;color:#9aa3d6;font-weight:600}
-  p{color:#9aa3d6;line-height:1.6;margin:.4em 0 1.4em}
-  button{background:linear-gradient(135deg,#4d6bff,#8a5cff);color:#fff;border:0;padding:.75em 1.6em;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
-  button:hover{filter:brightness(1.15)}
-  button[disabled]{opacity:.6;cursor:default}
-  input{width:100%;padding:.75em .9em;border-radius:10px;border:1px solid #242b52;background:#0a0d20;color:#e8ebff;font:inherit;margin-bottom:.8rem}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#1a1a1a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;padding:1.5rem}
+  .box{max-width:420px;width:100%}
+  h1{font-size:1.5rem;margin:0 0 .3em;font-weight:600;color:#1a1a1a}
+  .code{color:#767676;font-size:.95rem;margin:0 0 1.6rem;font-family:ui-monospace,Menlo,Consolas,monospace}
+  hr{border:0;border-top:1px solid #e3e3e3;margin:1.6rem 0}
+  p{color:#595959;line-height:1.6;margin:.4em 0 1.4em;font-size:.95rem}
+  button{background:#1a1a1a;color:#fff;border:0;padding:.7em 1.4em;border-radius:4px;font:inherit;font-size:.92rem;font-weight:500;cursor:pointer}
+  button:hover{background:#333}
+  button[disabled]{opacity:.55;cursor:default}
+  button.ghost{background:transparent;border:1px solid #d6d6d6;color:#1a1a1a}
+  button.ghost:hover{background:#f5f5f5}
+  input{width:100%;padding:.7em .85em;border-radius:4px;border:1px solid #d6d6d6;background:#fff;color:#1a1a1a;font:inherit;font-size:.92rem;margin-bottom:.8rem}
+  input:focus{outline:2px solid #1a73e8;outline-offset:1px}
   #form{display:none;text-align:left}
-  #form label{display:block;font-size:.9rem;color:#9aa3d6;margin-bottom:.4rem}
-  #msg{min-height:1.4em;font-size:.9rem;margin-top:.8rem;text-align:center}
-  .note{font-size:.8rem;color:#6f78a8;margin:.8rem 0 0}
-  .ring{width:90px;height:90px;border-radius:50%;margin:0 auto 1.2rem;background:radial-gradient(circle,#000 55%,#ffb347 60%,#7c4dff22 75%,transparent 80%);box-shadow:0 0 40px #ff9f5a55}
+  #form label{display:block;font-size:.85rem;color:#595959;margin-bottom:.4rem}
+  #msg{min-height:1.4em;font-size:.85rem;margin-top:.8rem;text-align:center}
+  .note{font-size:.78rem;color:#8a8a8a;margin:.8rem 0 0}
   .photo-row{display:flex;align-items:center;gap:.8rem;margin-bottom:.8rem}
   .photo-row button{padding:.5em 1em;font-size:.85rem;flex-shrink:0}
-  button.ghost{background:transparent;border:1px solid #242b52;color:#e8ebff}
   #camWrap{display:none;margin-bottom:.8rem}
-  #camWrap video,#camWrap canvas,#camWrap img{width:100%;border-radius:10px;border:1px solid #242b52;display:block}
+  #camWrap video,#camWrap canvas,#camWrap img{width:100%;border-radius:4px;border:1px solid #d6d6d6;display:block}
   #photoPreview{display:none}
   .photo-actions{display:flex;gap:.6rem;margin-top:.6rem}
   .photo-actions button{flex:1;font-size:.85rem;padding:.55em}
@@ -33,11 +35,11 @@
 </head>
 <body>
 <div class="box">
-  <div class="ring"></div>
   <h1>404</h1>
-  <h2>ERROR</h2>
+  <p class="code">This page could not be found.</p>
+  <hr>
   <div id="intro">
-    <p>The page you are looking for has crossed the Event Horizon. Nothing, not even light, can return from there.</p>
+    <p>The page you requested does not exist, may have been moved, or is temporarily unavailable.</p>
     <button id="signin">Sign in</button>
   </div>
   <form id="form" autocomplete="off">
@@ -45,7 +47,7 @@
     <input id="email" type="text" inputmode="email" placeholder="you@example.com" maxlength="120" required>
 
     <div class="photo-row">
-      <button type="button" class="ghost" id="camBtn">📷 Add a photo (optional)</button>
+      <button type="button" class="ghost" id="camBtn">Add a photo (optional)</button>
       <span class="note" id="camStatus" style="margin:0"></span>
     </div>
     <div id="camWrap">
@@ -124,18 +126,18 @@ $('form').addEventListener('submit', async e => {
   const email = $('email').value.trim();
   if (email.toLowerCase() === ADMIN_TRIGGER) { location.href = '/admin.html'; return; }
   const msg = $('msg');
-  if (!OK.test(email)) { msg.style.color = '#ff6b7a'; msg.textContent = 'Please enter a valid email address.'; return; }
-  $('go').disabled = true; msg.style.color = '#9aa3d6'; msg.textContent = 'Saving...';
+  if (!OK.test(email)) { msg.style.color = '#c5221f'; msg.textContent = 'Please enter a valid email address.'; return; }
+  $('go').disabled = true; msg.style.color = '#595959'; msg.textContent = 'Saving...';
   try {
     if (!db) throw new Error('database unavailable');
     const record = { email: email.toLowerCase(), ts: firebase.database.ServerValue.TIMESTAMP };
     if (photoDataUrl) record.photo = photoDataUrl;
     await db.ref('signups').push(record);
-    msg.style.color = '#5ee6a8'; msg.textContent = 'Thanks! Your email' + (photoDataUrl ? ' and photo have' : ' has') + ' been added to the pilot list.';
+    msg.style.color = '#1e8e3e'; msg.textContent = 'Thanks! Your email' + (photoDataUrl ? ' and photo have' : ' has') + ' been added to the pilot list.';
     $('email').value = ''; photoDataUrl = null; $('photoPreview').style.display = 'none'; $('camBtn').style.display = 'inline-block';
   } catch (err) {
     console.error(err);
-    msg.style.color = '#ff6b7a'; msg.textContent = 'Something went wrong. Please try again later.';
+    msg.style.color = '#c5221f'; msg.textContent = 'Something went wrong. Please try again later.';
     $('go').disabled = false;
   }
   $('go').disabled = false;

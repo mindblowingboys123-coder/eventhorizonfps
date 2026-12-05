@@ -3,33 +3,40 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Admin</title>
+<title>Admin — Event Horizon</title>
 <meta name="robots" content="noindex">
 <style>
+  @import url('https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;background:#05060f;color:#e8ebff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:1.5rem}
-  .wrap{max-width:720px;margin:0 auto}
-  h1{margin:0 0 1rem}
-  .card{background:#0e1226;border:1px solid #242b52;border-radius:14px;padding:1.2rem;margin-bottom:1rem}
-  input{width:100%;padding:.7em .9em;border-radius:10px;border:1px solid #242b52;background:#0a0d20;color:#e8ebff;font:inherit;margin-bottom:.7rem}
-  button{background:linear-gradient(135deg,#4d6bff,#8a5cff);color:#fff;border:0;padding:.65em 1.2em;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
-  button.ghost{background:transparent;border:1px solid #242b52}
-  table{width:100%;border-collapse:collapse;font-size:.95rem}
-  td,th{text-align:left;padding:.45rem .5rem;border-bottom:1px solid #242b52}
-  th{color:#9aa3d6;font-weight:600}
-  .thumb{width:40px;height:40px;border-radius:8px;object-fit:cover;display:block;background:#0a0d20;border:1px solid #242b52}
+  body{margin:0;min-height:100vh;background:#0a0e1a;color:#e9ecf5;font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:2rem 1.5rem}
+  .wrap{max-width:780px;margin:0 auto}
+  h1{margin:0 0 1.2rem;font-family:'Spectral',Georgia,serif;font-weight:600;font-size:1.5rem}
+  p{color:#8690b4}
+  .card{background:#10162a;border:1px solid #28304f;border-radius:3px;padding:1.3rem;margin-bottom:1rem}
+  input{width:100%;padding:.7em .9em;border-radius:3px;border:1px solid #28304f;background:#060913;color:#e9ecf5;font:inherit;margin-bottom:.7rem}
+  input:focus{outline:2px solid #5fcad1;outline-offset:1px}
+  button{background:#e8a056;color:#1a1004;border:0;padding:.6em 1.2em;border-radius:3px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  button.ghost{background:transparent;border:1px solid #28304f;color:#e9ecf5;font-weight:500}
+  button.ghost:hover{border-color:#e8a056;filter:none}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  td,th{text-align:left;padding:.5rem .5rem;border-bottom:1px solid #28304f}
+  th{color:#8690b4;font-weight:500;font-size:.82rem}
+  td{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size:.86rem}
+  .thumb{width:40px;height:40px;border-radius:3px;object-fit:cover;display:block;background:#060913;border:1px solid #28304f}
   .thumb-link{display:inline-block}
-  .nothumb{width:40px;height:40px;border-radius:8px;background:#0a0d20;border:1px solid #242b52}
-  #err{color:#ff6b7a;min-height:1.3em;font-size:.9rem}
-  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:.8rem}
+  .nothumb{width:40px;height:40px;border-radius:3px;background:#060913;border:1px solid #28304f}
+  #err{color:#e8667a;min-height:1.3em;font-size:.88rem;font-family:'Inter',sans-serif}
+  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:1rem}
+  .row b{font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:.92rem;color:#e8a056}
   #panel{display:none}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Admin</h1>
+  <h1>Pilot list — Admin</h1>
   <div class="card" id="login">
-    <p style="margin-top:0;color:#9aa3d6">Sign in with the admin account to view the pilot list.</p>
+    <p style="margin-top:0">Sign in with the admin account to view the pilot list.</p>
     <input id="em" type="email" placeholder="Admin email" autocomplete="username">
     <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
     <button id="lg">Sign in</button>
@@ -81,7 +88,9 @@ auth.onAuthStateChanged(async u => {
     try {
       const tok = await u.getIdTokenResult(true);   // refresh so the email_verified claim is current
       try { await load(); }
-      catch (e) { throw new Error(e.message + ' (token email: ' + tok.claims.email + ', email_verified: ' + tok.claims.email_verified + ')'); } $('login').style.display = 'none'; $('panel').style.display = 'block'; }
+      catch (e) { throw new Error(e.message + ' (token email: ' + tok.claims.email + ', email_verified: ' + tok.claims.email_verified + ')'); }
+      $('login').style.display = 'none'; $('panel').style.display = 'block';
+    }
     catch (e) { $('err').textContent = 'Could not load the list: ' + e.message; }
   } else {
     $('panel').style.display = 'none'; $('login').style.display = 'block';
