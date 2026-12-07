@@ -1632,10 +1632,15 @@ class EventHorizonGame {
     return [...new Set([...base, ...(this.matchWeapons || [])])];
   }
 
-  // A gun picked up on the ground: it goes in the hotbar for the rest of this room visit
+  // A gun picked up on the ground: it goes in the hotbar and is saved to the account, so it stays after a reload or sign-in
   grantWeapon(id) {
     if (!this.matchWeapons) this.matchWeapons = new Set();
     this.matchWeapons.add(id);
+    const profile = this.auth && this.auth.profile;
+    if (profile && Array.isArray(profile.unlockedWeapons) && !profile.unlockedWeapons.includes(id)) {
+      profile.unlockedWeapons.push(id);
+      this.auth.save();
+    }
   }
 
   onInventorySelect(id) {
