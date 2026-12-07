@@ -372,7 +372,8 @@ export class FPSControls {
 
     // Exact triangles of a custom STL map: walls, slopes and floors
     if (this.triWorld) {
-      const r = this.triWorld.resolve(allowedX, allowedY - this.currentHeight, allowedZ, playerRadius, this.currentHeight + 0.2, STEP_UP_HEIGHT);
+      const prevFeet = this.camera.position.y - this.currentHeight;
+      const r = this.triWorld.resolve(allowedX, allowedY - this.currentHeight, allowedZ, playerRadius, this.currentHeight + 0.2, STEP_UP_HEIGHT, prevFeet);
       allowedX = r.x;
       allowedZ = r.z;
       if (r.hitX) this.velocity.x = 0;

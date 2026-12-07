@@ -1,0 +1,110 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null",
+        "meta": {
+          ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/map').val() == true)"
+        },
+        "feed": {
+          ".write": "auth != null"
+        },
+        "players": {
+          ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true)",
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid"
+          }
+        },
+        "commands": {
+          "$target": {
+            ".read": "auth != null && auth.uid == $target",
+            ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true || auth.uid == $target)"
+          }
+        },
+        "stingers": {
+          ".write": "auth != null"
+        },
+        "fires": {
+          ".write": "auth != null"
+        },
+        "vehicles": {
+          ".write": "auth != null"
+        },
+        "parked": {
+          ".write": "auth != null"
+        },
+        "score": {
+          ".write": "auth != null"
+        },
+        "round": {
+          ".write": "auth != null"
+        },
+        "shots": {
+          ".write": "auth != null"
+        },
+        "hits": {
+          ".write": "auth != null"
+        }
+      }
+    },
+    "mapList": {
+      ".read": "auth != null",
+      "$id": {
+        ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/map').val() == true)"
+      }
+    },
+    "mapData": {
+      ".read": "auth != null",
+      "$id": {
+        ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/map').val() == true)"
+      }
+    },
+    "customRoom": {
+      ".read": "auth != null",
+      "activeMap": {
+        ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/map').val() == true)"
+      }
+    },
+    "staff": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || (auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true))",
+        ".write": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true"
+      }
+    },
+    "requests": {
+      ".read": "auth != null",
+      "$id": {
+        ".write": "auth != null"
+      }
+    },
+    "messages": {
+      ".read": true,
+      ".write": true
+    },
+    "incogMessages": {
+      ".read": true,
+      ".write": true
+    },
+    "groupChats": {
+      ".read": true,
+      ".write": true
+    },
+    "allowedUsers": {
+      ".read": true,
+      ".write": true
+    },
+    "voicePresence": {
+      ".read": true,
+      ".write": true
+    },
+    "signups": {
+      ".read": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true",
+      "$id": {
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['email', 'ts']) && newData.child('email').isString() && newData.child('email').val().length < 200 && (!newData.child('photo').exists() || (newData.child('photo').isString() && newData.child('photo').val().length < 400000))"
+      }
+    }
+  }
+}

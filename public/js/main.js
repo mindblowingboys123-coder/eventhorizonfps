@@ -12,6 +12,7 @@ import { EnemyManager } from './enemies.js';
 import { StoryCampaign } from './story.js';
 import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
 import { fetchActiveMap, buildCustomMap, uploadCustomMap, listCustomMaps, setActiveMap, deleteCustomMap, setMapOrientation } from './custommap.js';
+import { listPilots, listStaffRoles, renderPilots } from './staff.js';
 import { MultiplayerClient } from './multiplayer.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
@@ -218,11 +219,13 @@ class EventHorizonGame {
 
     // Admin unlock check on load or event
     const checkAdminState = () => {
-      if (this.auth.profile && this.auth.profile.isAdmin) {
+      if (this.auth.hasAnyRole()) {
         if (navAdmin) navAdmin.style.display = 'flex';
       }
+      this.applyAdminSections();
     };
     checkAdminState();
+    window.addEventListener('roles_updated', checkAdminState);
     window.addEventListener('admin_unlocked', () => {
       checkAdminState();
       this.ui.updateUserBadge();
@@ -593,6 +596,7 @@ class EventHorizonGame {
 
     if (btnGod) {
       btnGod.addEventListener('click', () => {
+        if (!this.auth.hasRole('cheats')) return;
         this.auth.toggleGodMode();
         this.sound.playKillChime();
         this.updateAdminPanelUI();
@@ -601,6 +605,7 @@ class EventHorizonGame {
 
     if (btnAmmo) {
       btnAmmo.addEventListener('click', () => {
+        if (!this.auth.hasRole('cheats')) return;
         this.auth.toggleInfiniteAmmo();
         this.sound.playKillChime();
         this.updateAdminPanelUI();
@@ -609,6 +614,7 @@ class EventHorizonGame {
 
     if (btnSpeed) {
       btnSpeed.addEventListener('click', () => {
+        if (!this.auth.hasRole('cheats')) return;
         this.auth.toggleSuperSpeed();
         this.sound.playKillChime();
         this.updateAdminPanelUI();
@@ -617,6 +623,7 @@ class EventHorizonGame {
 
     if (btnGrav) {
       btnGrav.addEventListener('click', () => {
+        if (!this.auth.hasRole('cheats')) return;
         this.auth.toggleMoonGravity();
         this.sound.playKillChime();
         this.updateAdminPanelUI();
@@ -625,6 +632,7 @@ class EventHorizonGame {
 
     if (btnUnlock) {
       btnUnlock.addEventListener('click', () => {
+        if (!this.auth.hasRole('cheats')) return;
         this.auth.unlockAllCheats();
         this.sound.playKillChime();
         this.ui.updateUserBadge();
@@ -671,8 +679,8 @@ class EventHorizonGame {
       btnStl.addEventListener('click', async () => {
         const status = document.getElementById('admin-stl-status');
         const input = document.getElementById('admin-stl-file');
-        if (!(this.auth.profile && this.auth.profile.isAdmin)) {
-          if (status) status.textContent = 'Admins only.';
+        if (!this.auth.hasRole('map')) {
+          if (status) status.textContent = 'Map admins only.';
           return;
         }
         const file = input && input.files[0];
@@ -696,6 +704,7 @@ class EventHorizonGame {
     const btnBroadcast = document.getElementById('btn-admin-send-broadcast');
     if (btnBroadcast) {
       btnBroadcast.addEventListener('click', () => {
+        if (!this.auth.hasRole('core')) return;
         const input = document.getElementById('admin-broadcast-input');
         const text = input ? input.value.trim() : '';
         if (text) {
@@ -722,10 +731,45 @@ class EventHorizonGame {
       });
     }
 
+    // Pilots and staff roles panel: core admins see accounts and grant items, the overlord sets roles
+    const pilotList = document.getElementById('admin-pilot-list');
+    const pilotStatus = document.getElementById('admin-pilot-status');
+    let pilotCache = [];
+    let staffCache = {};
+    const drawPilots = () => {
+      if (!pilotList) return;
+      const search = document.getElementById('admin-pilot-search');
+      renderPilots(pilotList, pilotCache, staffCache, {
+        canGrant: this.auth.hasRole('core'),
+        canRoles: !!this.auth.roles.overlord,
+        filter: search ? search.value : ''
+      });
+    };
+    const loadPilots = async () => {
+      if (!this.auth.hasRole('core')) {
+        if (pilotStatus) pilotStatus.textContent = 'Core admins only.';
+        return;
+      }
+      try {
+        if (pilotStatus) pilotStatus.textContent = 'Loading accounts...';
+        pilotCache = await listPilots();
+        staffCache = this.auth.roles.overlord ? await listStaffRoles() : {};
+        if (pilotStatus) pilotStatus.textContent = `${pilotCache.length} pilot accounts`;
+        drawPilots();
+      } catch (e) {
+        if (pilotStatus) pilotStatus.textContent = 'Could not load accounts: ' + (e.message || e);
+      }
+    };
+    const btnPilots = document.getElementById('btn-admin-pilots-refresh');
+    if (btnPilots) btnPilots.addEventListener('click', loadPilots);
+    const pilotSearch = document.getElementById('admin-pilot-search');
+    if (pilotSearch) pilotSearch.addEventListener('input', drawPilots);
+
     // Admin Refresh Player Roster
     const btnRefPlayers = document.getElementById('btn-admin-refresh-players');
     if (btnRefPlayers) {
         btnRefPlayers.addEventListener('click', async () => {
+        if (!this.auth.hasRole('core')) return;
         try {
           await this.multiplayer.connectAdminOnly();
           this.multiplayer.requestAdminPlayerList();
@@ -778,7 +822,7 @@ class EventHorizonGame {
   }
 
   triggerSingularityCollapse() {
-    if (!(this.auth.profile && this.auth.profile.isAdmin)) return;
+    if (!this.auth.hasRole('core')) return;
     if (this.gameState !== 'MULTIPLAYER' || this.baseMapId !== 'singularity') {
       this.ui.addChatMessage('⚡ COLLAPSE', 'Singularity Collapse only works on the Singularity Core map.', true);
       return;
@@ -1016,7 +1060,7 @@ class EventHorizonGame {
     this.abilityHud.style.display = show ? 'flex' : 'none';
     if (!show) return;
     const xEl = this.abilityHud.querySelector('[data-slot="X"]');
-    const isAdmin = !!(this.auth.profile && this.auth.profile.isAdmin);
+    const isAdmin = this.auth.hasRole('core');
     xEl.style.display = isAdmin ? '' : 'none';
     if (isAdmin) {
       const left = this.cataclysmReadyAt - performance.now();
@@ -1097,6 +1141,23 @@ class EventHorizonGame {
         onChange(next);
       });
     });
+  }
+
+  // Shows only the admin console sections the signed-in account may use
+  applyAdminSections() {
+    const show = (id, on) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = on ? '' : 'none';
+    };
+    show('admin-sec-cheats', this.auth.hasRole('cheats'));
+    show('admin-sec-map', this.auth.hasRole('map'));
+    show('admin-sec-stl', this.auth.hasRole('map'));
+    show('admin-sec-players', this.auth.hasRole('core'));
+    show('admin-sec-broadcast', this.auth.hasRole('core'));
+    show('admin-sec-pilots', this.auth.hasRole('core'));
+    const who = document.getElementById('admin-whoami');
+    const user = this.auth.firebaseAuth ? this.auth.firebaseAuth.currentUser : null;
+    if (who) who.textContent = (user && user.email) || 'your account';
   }
 
   updateAdminPanelUI() {
@@ -1252,8 +1313,8 @@ class EventHorizonGame {
   async refreshCustomMapList() {
     const box = document.getElementById('admin-stl-list');
     if (!box) return;
-    if (!(this.auth.profile && this.auth.profile.isAdmin)) {
-      box.textContent = 'Admins only.';
+    if (!this.auth.hasRole('map')) {
+      box.textContent = 'Map admins only.';
       return;
     }
     box.textContent = 'Loading...';

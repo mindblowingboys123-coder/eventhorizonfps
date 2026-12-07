@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The overlord: the verified admin account from auth.js
+    function isOverlord() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'mindblowingboys123@gmail.com';
+    }
+
+    // Core admins: the overlord, or an account with core set in staff/{uid}
+    function isCore() {
+      return isOverlord()
+        || (signedIn()
+            && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+            && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.core == true);
+    }
+
+    // Pilot profiles. Each pilot can read and save their own profile.
+    // Core admins and the overlord can read every pilot, and can only change items and credits.
+    match /pilots/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isCore());
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow update: if (signedIn() && request.auth.uid == uid)
+        || (isCore() && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['credits', 'unlockedSkins', 'unlockedWeapons']));
+      allow delete: if false;
+    }
+
+    // Staff roles. Only the overlord writes them. A pilot can read their own roles.
+    match /staff/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOverlord());
+      allow write: if isOverlord();
+    }
+  }
+}

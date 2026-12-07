@@ -54,3 +54,10 @@ Read this first. Claude reads it at the start of each session, so keep it curren
 
 ## Change log
 - `public/changelog.html` shows the commit history of `main`, read from GitHub's public API.
+
+## Staff roles
+
+- Roles: `map` (upload and manage maps), `cheats` (cheat switches), `core` (pilot roster, give credits and suits, broadcast, singularity collapse), and `overlord` (all of them, plus setting roles).
+- The overlord is the verified account in `ADMIN_EMAILS` (`js/auth.js`). Other roles are stored in Firestore `staff/{uid}` and mirrored to the database at `staff/{uid}` (the database rules need the mirror to check map and core rights).
+- Only the overlord saves roles (Admin Console, section 5).
+- The rules are in `database.rules.json` (Realtime Database) and `firestore.rules`. Publish both in the Firebase console whenever they change.

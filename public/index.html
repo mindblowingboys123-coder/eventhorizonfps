@@ -389,7 +389,7 @@
                   ⚡ OVERLORD ADMIN CONSOLE
                 </h2>
                 <p style="color:var(--text-muted); font-size:0.92rem;">
-                  Authenticated as <b>HACKER@gmail.com</b>. Real-time control over all game mechanics, server physics, and players.
+                  Signed in as <b id="admin-whoami">your account</b>. Each section shows only for the staff roles you hold.
                 </p>
               </div>
               <span style="background:rgba(255,209,102,0.2); color:#ffd166; border:1px solid #ffd166; padding:4px 10px; border-radius:4px; font-family:var(--font-display); font-size:0.8rem; font-weight:bold;">
@@ -398,7 +398,7 @@
             </div>
 
             <!-- SECTION 1: PERSONAL GOD-MODE CHEATS -->
-            <div style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
+            <div id="admin-sec-cheats" style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
               <h4 style="font-family:var(--font-display); color:#ffd166; margin-bottom:12px; letter-spacing:1px;">
                 1. OVERLORD CHEATS &amp; GOD-MODE (SELF)
               </h4>
@@ -422,7 +422,7 @@
             </div>
 
             <!-- SECTION 2: MAP / LANDSCAPE MANIPULATION -->
-            <div style="background:rgba(0,240,255,0.06); border:1px solid rgba(0,240,255,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
+            <div id="admin-sec-map" style="background:rgba(0,240,255,0.06); border:1px solid rgba(0,240,255,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
               <h4 style="font-family:var(--font-display); color:var(--primary-cyan); margin-bottom:12px; letter-spacing:1px;">
                 2. SECTOR LANDSCAPE OVERRIDE (FOR EVERYONE ON SERVER)
               </h4>
@@ -449,7 +449,7 @@
             </div>
 
             <!-- SECTION 2B: CUSTOM STL MAPS (THE CUSTOM STL ROOM PLAYS THE ACTIVE ONE) -->
-            <div style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.3); border-radius:6px; padding:16px; margin-bottom:20px;">
+            <div id="admin-sec-stl" style="background:rgba(255,209,102,0.06); border:1px solid rgba(255,209,102,0.3); border-radius:6px; padding:16px; margin-bottom:20px;">
               <h4 style="font-family:var(--font-display); color:#ffd166; letter-spacing:1px; margin-bottom:12px;">
                 2B. CUSTOM STL MAPS (THE CUSTOM STL ROOM PLAYS THE ACTIVE ONE)
               </h4>
@@ -471,7 +471,7 @@
             </div>
 
             <!-- SECTION 3: PLAYER MANAGEMENT (FOR ANYONE IN THE GAME) -->
-            <div style="background:rgba(255,0,85,0.06); border:1px solid rgba(255,0,85,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
+            <div id="admin-sec-players" style="background:rgba(255,0,85,0.06); border:1px solid rgba(255,0,85,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                 <h4 style="font-family:var(--font-display); color:#ff0055; letter-spacing:1px;">
                   3. PLAYER ROSTER &amp; REMOTE ACTIONS (FOR ANYONE IN THE GAME)
@@ -488,6 +488,18 @@
                   Click "Refresh Roster" to view active players and apply remote actions.
                 </div>
               </div>
+            </div>
+
+            <!-- SECTION 5: PILOTS AND STAFF ROLES (CORE ADMINS GIVE ITEMS, THE OVERLORD SETS ROLES) -->
+            <div id="admin-sec-pilots" style="background:rgba(0,240,255,0.06); border:1px solid rgba(0,240,255,0.25); border-radius:6px; padding:16px; margin-bottom:20px;">
+              <h4 style="font-family:var(--font-display); color:var(--primary-cyan); margin-bottom:8px; letter-spacing:1px;">5. PILOTS &amp; STAFF ROLES</h4>
+              <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;">Every pilot account that has been saved in the game. Core admins can give credits and unlock suits. Only the overlord sets staff roles.</p>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <input type="text" id="admin-pilot-search" class="sci-input" placeholder="Search by pilot name or ID" style="flex:1; min-width:200px;">
+                <button class="sci-btn" id="btn-admin-pilots-refresh" style="padding:6px 12px; font-size:0.75rem;">REFRESH ACCOUNTS</button>
+              </div>
+              <div id="admin-pilot-status" style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;"></div>
+              <div id="admin-pilot-list" style="display:flex; flex-direction:column; gap:8px; max-height:560px; overflow:auto;"></div>
             </div>
 
             <!-- CHANGE LOG -->
@@ -611,7 +623,7 @@
             </script>
 
             <!-- SECTION 4: SERVER BROADCAST -->
-            <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:16px;">
+            <div id="admin-sec-broadcast" style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.15); border-radius:6px; padding:16px;">
               <h4 style="font-family:var(--font-display); color:#fff; margin-bottom:10px; letter-spacing:1px;">
                 4. OVERLORD GLOBAL BROADCAST
               </h4>

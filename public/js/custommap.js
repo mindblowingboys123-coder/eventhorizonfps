@@ -188,12 +188,16 @@ export function buildCustomMap(buffer, name, playerSize, orient = {}) {
   // Skip spots with something overhead: the floor under a roof or overhang is not a place to start.
   const up = new THREE.Vector3(0, 1, 0);
   const candidates = [];
+  const anyFloor = [];
   for (let x = -100; x <= 100; x += 5) {
     for (let z = -100; z <= 100; z += 5) {
       const y = world.topFloorAt(x, z);
       if (y !== null) candidates.push({ x, y, z, d: x * x + z * z });
+      const yAny = world.topAt(x, z);
+      if (yAny !== null) anyFloor.push({ x, y: yAny, z, d: x * x + z * z });
     }
   }
+  if (candidates.length === 0) candidates.push(...anyFloor);
   candidates.sort((a, b) => a.d - b.d);
   let spawn = null;
   for (const c of candidates) {
@@ -207,15 +211,61 @@ export function buildCustomMap(buffer, name, playerSize, orient = {}) {
   return { mesh, world, spawn, name };
 }
 
+// Splits big triangles into smaller ones (same surface, no visible change) so every floor
+// piece sits in the lookup grid and the floor is never missed between two far corners.
+const SPLIT_EDGE = CELL * 2;   // split while a triangle edge is longer than this, in metres
+const SPLIT_MAX_TRIS = 1000000; // stop splitting past this many collision triangles
+function subdivideTriangles(src) {
+  const out = [];
+  const emit = (a, b, c) => {
+    out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+  const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+  const edge = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const split = (a, b, c, depth) => {
+    const longest = Math.max(edge(a, b), edge(b, c), edge(c, a));
+    if (longest <= SPLIT_EDGE || depth >= 8 || out.length / 9 >= SPLIT_MAX_TRIS) {
+      emit(a, b, c);
+      return;
+    }
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    split(a, ab, ca, depth + 1);
+    split(ab, b, bc, depth + 1);
+    split(ca, bc, c, depth + 1);
+    split(ab, bc, ca, depth + 1);
+  };
+  for (let i = 0; i < src.length; i += 9) {
+    split(
+      [src[i], src[i + 1], src[i + 2]],
+      [src[i + 3], src[i + 4], src[i + 5]],
+      [src[i + 6], src[i + 7], src[i + 8]],
+      0
+    );
+  }
+  return new Float32Array(out);
+}
+
 // Exact triangle collision and ground for one map. Triangles are kept in a grid on the x-z plane.
 // Positions are a flat array: three corners per triangle, x y z each.
 export class TriangleWorld {
-  constructor(pos) {
+  constructor(input) {
+    const pos = subdivideTriangles(input);
     this.pos = pos;
     const n = pos.length / 9;
     this.count = n;
     this.steep = new Uint8Array(n); // 0 = floor, 1 = wall, 2 = degenerate (ignored)
     this.faceUp = new Uint8Array(n); // 1 = normal points up (a top surface), 0 = underside
+    // Models exported with inverted winding would show their floors as undersides; the signed volume tells which way is out
+    let vol = 0;
+    for (let t = 0; t < n; t++) {
+      const o = t * 9;
+      // a . (b x c) for each corner triple, summed (positive for outward winding)
+      const ax = pos[o], ay = pos[o + 1], az = pos[o + 2];
+      const bx = pos[o + 3], by = pos[o + 4], bz = pos[o + 5];
+      const cx = pos[o + 6], cy = pos[o + 7], cz = pos[o + 8];
+      vol += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    const flip = vol < 0 ? -1 : 1;
     this.cells = new Map();
     this.large = [];
     this.tri = new THREE.Triangle();
@@ -233,7 +283,7 @@ export class TriangleWorld {
       const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
       if (nl < 1e-9) { this.steep[t] = 2; continue; }
       this.steep[t] = Math.abs(ny) / nl < WALL_LIMIT ? 1 : 0;
-      this.faceUp[t] = ny > 0 ? 1 : 0;
+      this.faceUp[t] = ny * flip > 0 ? 1 : 0;
 
       const ix0 = Math.floor(Math.min(ax, bx, cx) / CELL), ix1 = Math.floor(Math.max(ax, bx, cx) / CELL);
       const iz0 = Math.floor(Math.min(az, bz, cz) / CELL), iz1 = Math.floor(Math.max(az, bz, cz) / CELL);
@@ -345,7 +395,8 @@ export class TriangleWorld {
 
   // Moves a capsule (radius, feet at y = feet, height) out of walls and finds the floor under it.
   // Returns the new x and z, the floor height when standing on it, and whether it hit walls.
-  resolve(x, feet, z, radius, height, stepUp) {
+  // prevFeet is the feet height at the start of the frame, so a floor crossed during a fast fall still catches us
+  resolve(x, feet, z, radius, height, stepUp, prevFeet = feet) {
     let px = x, pz = z;
     let hitX = false, hitZ = false;
 
@@ -376,7 +427,7 @@ export class TriangleWorld {
     for (const t of this.near(px, pz, 0.01)) {
       if (this.steep[t] !== 0) continue;
       const y = this.heightAt(t, px, pz);
-      if (y === null || y > feet + stepUp || y < feet - 3) continue;
+      if (y === null || y > Math.max(feet, prevFeet) + stepUp || y < feet - 3) continue;
       if (top === null || y > top) top = y;
     }
     const onGround = top !== null && feet <= top + 0.1;

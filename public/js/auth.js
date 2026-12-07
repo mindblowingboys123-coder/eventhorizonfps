@@ -15,6 +15,8 @@ export class AuthManager {
     this.firebaseAuth = null;
     this.firestore = null;
     this.isCloudSynced = false;
+    // Staff roles: overlord (all), plus map, cheats and core. Only the overlord can grant the last three.
+    this.roles = { overlord: false, map: false, cheats: false, core: false };
 
     // Check if user has pasted Firebase credentials in code
     this.initFirebaseFromCode();
@@ -39,6 +41,7 @@ export class AuthManager {
           // Listen for Firebase Auth state changes
           this.firebaseAuth.onAuthStateChanged(async (user) => {
             this.applyAdminFromUser(user);
+            await this.computeRoles(user);
             if (user) {
               console.log('🔥 Firebase Cloud Pilot Verified:', user.displayName || user.email || user.uid);
               if (user.displayName) {
@@ -284,7 +287,38 @@ export class AuthManager {
     return isAdmin;
   }
 
+  // Reads this account's staff roles from Firestore (staff/{uid}); the overlord has every role
+  async computeRoles(user) {
+    const overlord = this.isAdminUser(user);
+    let staff = {};
+    if (user && !overlord && this.firestore) {
+      try {
+        const doc = await this.firestore.collection('staff').doc(user.uid).get();
+        if (doc.exists) staff = doc.data() || {};
+      } catch (e) {
+        console.warn('Could not read staff roles:', e);
+      }
+    }
+    this.roles = {
+      overlord,
+      map: overlord || staff.map === true,
+      cheats: overlord || staff.cheats === true,
+      core: overlord || staff.core === true
+    };
+    window.dispatchEvent(new CustomEvent('roles_updated', { detail: this.roles }));
+    return this.roles;
+  }
+
+  hasRole(role) {
+    return !!(this.roles && (this.roles.overlord || this.roles[role]));
+  }
+
+  hasAnyRole() {
+    return !!(this.roles && (this.roles.overlord || this.roles.map || this.roles.cheats || this.roles.core));
+  }
+
   unlockAllCheats() {
+    if (!this.hasRole('cheats')) return false;
     // Every suit, weapon and trail in the game, including admin-only ones
     this.profile.unlockedSkins = Object.keys(SKIN_DEFINITIONS);
     this.profile.unlockedWeapons = Object.keys(WEAPON_DEFS);
