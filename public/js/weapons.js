@@ -288,7 +288,7 @@ export class WeaponManager {
   canShoot() {
     const curTime = performance.now() / 1000;
     const w = this.getActiveWeapon();
-    const isInf = this.auth && this.auth.profile && this.auth.profile.infiniteAmmo;
+    const isInf = this.auth && this.auth.hasInfiniteAmmo && this.auth.hasInfiniteAmmo();
     if (isInf) return true;
     return (
       !this.isReloading &&
@@ -317,7 +317,7 @@ export class WeaponManager {
     const curTime = performance.now() / 1000;
     this.lastShotTime = curTime;
     const w = this.getActiveWeapon();
-    const isInf = this.auth && this.auth.profile && this.auth.profile.infiniteAmmo;
+    const isInf = this.auth && this.auth.hasInfiniteAmmo && this.auth.hasInfiniteAmmo();
     if (!isInf) {
       w.currentMag--;
     } else {

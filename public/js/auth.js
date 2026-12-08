@@ -97,7 +97,8 @@ export class AuthManager {
         this.profile = { ...this.profile, ...cloudData };
         this.save();
       } else {
-        await docRef.set(this.profile);
+        const { ammoGrant, ...mine } = this.profile;
+        await docRef.set(mine);
       }
     } catch (e) {
       console.warn('Firestore sync failed:', e);
@@ -108,7 +109,9 @@ export class AuthManager {
     if (!this.firestore || !this.firebaseAuth || !this.firebaseAuth.currentUser) return;
     try {
       const uid = this.firebaseAuth.currentUser.uid;
-      await this.firestore.collection('pilots').doc(uid).set(this.profile, { merge: true });
+      // ammoGrant is set by admins only, so the pilot's own copy never writes it
+      const { ammoGrant, ...mine } = this.profile;
+      await this.firestore.collection('pilots').doc(uid).set(mine, { merge: true });
     } catch (e) {
       console.warn('Error saving to Firestore:', e);
     }
@@ -311,6 +314,11 @@ export class AuthManager {
 
   hasRole(role) {
     return !!(this.roles && (this.roles.overlord || this.roles[role]));
+  }
+
+  // Infinite ammo from the cheat switch, or from an overlord/core grant on the pilot record
+  hasInfiniteAmmo() {
+    return !!(this.profile && (this.profile.infiniteAmmo || this.profile.ammoGrant));
   }
 
   hasAnyRole() {

@@ -31,9 +31,17 @@ export async function listPilots(limit = 500) {
       level: x.level || 1,
       credits: x.credits || 0,
       unlockedSkins: Array.isArray(x.unlockedSkins) ? x.unlockedSkins : [],
-      unlockedWeapons: Array.isArray(x.unlockedWeapons) ? x.unlockedWeapons : []
+      unlockedWeapons: Array.isArray(x.unlockedWeapons) ? x.unlockedWeapons : [],
+      ammoGrant: x.ammoGrant === true
     };
   });
+}
+
+// Core or overlord: gives a pilot infinite ammo (or takes it back). The pilot gets it on their next load.
+export async function setAmmoGrant(uid, on) {
+  const db = cloud();
+  if (!db) throw new Error('Cloud is not connected.');
+  await db.collection('pilots').doc(uid).update({ ammoGrant: !!on });
 }
 
 // Current roles for every account that has one (overlord only)
@@ -114,6 +122,7 @@ export function renderPilots(container, pilots, staffRoles, { canGrant, canRoles
       </div>
       ${canGrant ? `
       <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <button class="sci-btn pilot-ammo" style="padding:6px 10px; font-size:0.75rem;">${p.ammoGrant ? 'INFINITE AMMO: ON (TAKE BACK)' : 'INFINITE AMMO: OFF (GIVE)'}</button>
         <input type="number" class="sci-input pilot-credits" min="1" step="1" placeholder="Credits" style="width:110px;">
         <button class="sci-btn pilot-give-credits" style="padding:6px 10px; font-size:0.75rem;">GIVE CREDITS</button>
         <select class="sci-input pilot-skin" style="min-width:160px;"><option value="">Pick a suit</option>${suitOptions}</select>
@@ -127,6 +136,18 @@ export function renderPilots(container, pilots, staffRoles, { canGrant, canRoles
     `;
 
     if (canGrant) {
+      row.querySelector('.pilot-ammo').addEventListener('click', async (ev) => {
+        const on = !p.ammoGrant;
+        try {
+          await setAmmoGrant(p.uid, on);
+          p.ammoGrant = on;
+          ev.currentTarget.textContent = on ? 'INFINITE AMMO: ON (TAKE BACK)' : 'INFINITE AMMO: OFF (GIVE)';
+          alert(on ? `${p.name} now has infinite ammo from their next load.` : `Infinite ammo taken back from ${p.name}.`);
+        } catch (e) {
+          alert('Could not change infinite ammo: ' + (e.message || e));
+        }
+      });
+
       row.querySelector('.pilot-give-credits').addEventListener('click', async () => {
         const amount = Number(row.querySelector('.pilot-credits').value);
         if (!(amount > 0)) return alert('Enter an amount of credits above 0.');

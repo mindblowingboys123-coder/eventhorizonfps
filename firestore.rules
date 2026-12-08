@@ -22,13 +22,16 @@ service cloud.firestore {
     }
 
     // Pilot profiles. Each pilot can read and save their own profile.
-    // Core admins and the overlord can read every pilot, and can only change items and credits.
+    // Core admins and the overlord can read every pilot, and can only change items, credits and the infinite ammo grant.
     match /pilots/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isCore());
-      allow create: if signedIn() && request.auth.uid == uid;
-      allow update: if (signedIn() && request.auth.uid == uid)
+      // ammoGrant is set by core admins and the overlord only; a pilot cannot change it
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.get('ammoGrant', false) == false;
+      allow update: if (signedIn() && request.auth.uid == uid
+          && request.resource.data.get('ammoGrant', false) == resource.data.get('ammoGrant', false))
         || (isCore() && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['credits', 'unlockedSkins', 'unlockedWeapons']));
+              .hasOnly(['credits', 'unlockedSkins', 'unlockedWeapons', 'ammoGrant']));
       allow delete: if false;
     }
 
