@@ -809,6 +809,9 @@ class EventHorizonGame {
   // Shows the shattered floor map while a collapse runs, and the room's own map otherwise
   syncCataclysm() {
     if (this.gameState !== 'MULTIPLAYER') return;
+    // The Custom STL room always plays the uploaded model -- never a collapse overlay or a
+    // remote base-map value meant for the built-in maps (see the note in onRoomState).
+    if (this.multiplayer.currentRoom === 'custom-stl') return;
     const collapsing = this.cataclysmAt > 0 && this.multiplayer.now() - this.cataclysmAt < CATACLYSM_MS;
     const target = collapsing ? 'shattered' : (this.baseMapId || 'singularity');
     if (target !== this.loadedMapId) {
@@ -847,7 +850,11 @@ class EventHorizonGame {
 
   // Everything about the room's map arrives here: the base map and any collapse
   onRoomState({ base, collapse, firstTime }) {
-    if (base) {
+    // The Custom STL room's map comes from the uploaded model (customRoom/activeMap), not
+    // from meta/map -- that value only drives the Singularity Collapse overlay and the Admin
+    // Landscape Shift on the built-in maps. A value left over in meta/map from earlier admin
+    // testing on this same room id (e.g. "halo") must not replace the model that just loaded.
+    if (base && this.multiplayer.currentRoom !== 'custom-stl') {
       if (!firstTime && base !== this.baseMapId) this.sound.playKillChime();
       this.baseMapId = base;
     }
