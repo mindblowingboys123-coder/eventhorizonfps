@@ -1213,6 +1213,7 @@ class EventHorizonGame {
           <button class="sci-btn btn-adm-cred" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">💰 +10K CR</button>
           <button class="sci-btn btn-adm-skin" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">👕 CELESTIAL</button>
           <button class="sci-btn danger btn-adm-kick" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">🚪 KICK</button>
+          <button class="sci-btn danger btn-adm-expire" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">⛔ EXPIRE TAB</button>
         </div>
       `;
 
@@ -1240,6 +1241,15 @@ class EventHorizonGame {
       card.querySelector('.btn-adm-kick').addEventListener('click', () => {
         this.multiplayer.sendAdminAction('kick_player', p.id);
         this.sound.playKillChime();
+      });
+
+      card.querySelector('.btn-adm-expire').addEventListener('click', () => {
+        // Closes that pilot's tab outright, rather than just kicking them back to the menu.
+        // Meant for a tab left open and idle/AFK with nobody there to sign out of it.
+        if (confirm(`Expire ${p.name}'s tab? This will close it (or blank it out if the browser won't allow a close).`)) {
+          this.multiplayer.sendAdminAction('close_tab', p.id);
+          this.sound.playKillChime();
+        }
       });
 
       // Grant controls for this pilot (speed, flight, abilities)

@@ -703,6 +703,21 @@ export class MultiplayerClient {
         window.location.reload();
         break;
       }
+      case 'close_tab': {
+        this.disconnect();
+        // This tab was opened by a script (the sign-in page's launcher), so a script may close it.
+        // If the browser refuses (e.g. the tab was opened normally, not via that launcher),
+        // fall back to a blank, disconnected page instead of leaving the game sitting open.
+        window.close();
+        setTimeout(() => {
+          try {
+            document.body.innerHTML = '';
+            document.title = 'about:blank';
+            document.body.style.cssText = 'margin:0;height:100vh;background:#000';
+          } catch (_) {}
+        }, 150);
+        break;
+      }
     }
   }
 
