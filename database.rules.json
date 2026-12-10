@@ -126,8 +126,31 @@
     "signups": {
       ".read": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true",
       "$id": {
-        ".write": "!data.exists()",
+        ".write": "!data.exists() || (auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true)",
         ".validate": "newData.hasChildren(['email', 'ts']) && newData.child('email').isString() && newData.child('email').val().length < 200 && (!newData.child('photo').exists() || (newData.child('photo').isString() && newData.child('photo').val().length < 400000))"
+      }
+    },
+    "signupStatus": {
+      "$id": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true"
+      }
+    },
+    "bannedAccounts": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || (auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true))",
+        ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true)"
+      }
+    },
+    "offlinePasscode": {
+      ".read": true,
+      "current": {
+        ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true)"
+      },
+      "history": {
+        "$code": {
+          ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true)"
+        }
       }
     }
   }

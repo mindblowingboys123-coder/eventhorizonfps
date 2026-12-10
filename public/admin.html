@@ -49,7 +49,16 @@
   </div>
   <div class="card" id="panel">
     <div class="row"><b id="count"></b><span><button class="ghost" id="csv">Download CSV</button> <button class="ghost" id="out">Sign out</button></span></div>
-    <table><thead><tr><th>#</th><th>Photo</th><th>Email</th><th>Signed up</th></tr></thead><tbody id="rows"></tbody></table>
+    <table><thead><tr><th>#</th><th>Photo</th><th>Email</th><th>Signed up</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+
+  <div class="card" id="offCard" style="display:none">
+    <h2>Offline passcode</h2>
+    <p style="margin-top:0">Current passcode: <b id="offCurrent" style="font-family:'IBM Plex Mono',monospace;color:#e8a056">(loading...)</b></p>
+    <p>Shown on the game's and cosmos-explorer's no-internet lock screen. Old passcodes keep working for anyone who was online before you changed it, since an offline browser can't fetch a brand new one.</p>
+    <input id="offNew" type="text" placeholder="New passcode" maxlength="40">
+    <button id="offSave">Set new passcode</button>
+    <p id="offMsg"></p>
   </div>
 
   <div class="card" id="patCard" style="display:none">
@@ -85,7 +94,7 @@ function isAdmin(u){ return !!(u && u.email && u.emailVerified && ADMIN_EMAILS.i
 
 async function load(){
   const snap = await db.ref('signups').orderByChild('ts').once('value');
-  data = []; snap.forEach(c => { const v = c.val(); data.push({ email: String(v.email), ts: Number(v.ts) || 0, photo: v.photo || null }); });
+  data = []; snap.forEach(c => { const v = c.val(); data.push({ id: c.key, email: String(v.email), ts: Number(v.ts) || 0, photo: v.photo || null }); });
   data.reverse();
   $('count').textContent = data.length + ' email' + (data.length === 1 ? '' : 's');
   const rows = $('rows'); rows.innerHTML = '';
@@ -102,8 +111,24 @@ async function load(){
     }
     tr.appendChild(picTd);
     [d.email, d.ts ? new Date(d.ts).toLocaleString() : ''].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+    const delTd = document.createElement('td');
+    const delBtn = document.createElement('button');
+    delBtn.className = 'ghost'; delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', () => deleteSignup(d.id, d.email));
+    delTd.appendChild(delBtn);
+    tr.appendChild(delTd);
     rows.appendChild(tr);
   });
+}
+
+async function deleteSignup(id, email){
+  const reason = prompt(`Delete the sign-up from ${email}? If they're still on the page, they'll see this reason.\nReason:`);
+  if (reason === null) return;
+  try {
+    await db.ref(`signupStatus/${id}`).set({ deleted: true, reason: String(reason || '').slice(0, 300), at: firebase.database.ServerValue.TIMESTAMP });
+    await db.ref(`signups/${id}`).remove();
+    await load();
+  } catch (e) { alert('Could not delete that entry: ' + e.message); }
 }
 
 // ---- Cosmos Explorer launch pattern (shared: launchPattern/sequence in this same database) ----
@@ -138,17 +163,37 @@ $('patReset').onclick = async () => {
   } catch (e) { $('patMsg').style.color = ''; $('patMsg').textContent = 'Could not reset (check the database rules).'; }
 };
 
+// ---- Offline passcode (shared: offlinePasscode/{current,history} in this same database) ----
+db.ref('offlinePasscode/current').on('value', snap => {
+  $('offCurrent').textContent = snap.val() ? String(snap.val()) : '(none set)';
+});
+$('offSave').onclick = async () => {
+  const next = $('offNew').value.trim();
+  if (!next) { $('offMsg').textContent = 'Enter a new passcode first.'; return; }
+  $('offMsg').style.color = ''; $('offMsg').textContent = 'Saving...';
+  try {
+    const curSnap = await db.ref('offlinePasscode/current').once('value');
+    const cur = curSnap.val();
+    const updates = {};
+    if (cur) updates[`offlinePasscode/history/${cur}`] = true; // old codes keep working
+    updates['offlinePasscode/current'] = next;
+    await db.ref().update(updates);
+    $('offMsg').style.color = '#6fd68a'; $('offMsg').textContent = 'Saved. Older passcodes still work for anyone who cached them.';
+    $('offNew').value = '';
+  } catch (e) { $('offMsg').style.color = ''; $('offMsg').textContent = 'Could not save (check the database rules).'; }
+};
+
 auth.onAuthStateChanged(async u => {
   if (isAdmin(u)) {
     try {
       const tok = await u.getIdTokenResult(true);   // refresh so the email_verified claim is current
       try { await load(); }
       catch (e) { throw new Error(e.message + ' (token email: ' + tok.claims.email + ', email_verified: ' + tok.claims.email_verified + ')'); }
-      $('login').style.display = 'none'; $('panel').style.display = 'block'; $('patCard').style.display = 'block';
+      $('login').style.display = 'none'; $('panel').style.display = 'block'; $('patCard').style.display = 'block'; $('offCard').style.display = 'block';
     }
     catch (e) { $('err').textContent = 'Could not load the list: ' + e.message; }
   } else {
-    $('panel').style.display = 'none'; $('patCard').style.display = 'none'; $('login').style.display = 'block';
+    $('panel').style.display = 'none'; $('patCard').style.display = 'none'; $('offCard').style.display = 'none'; $('login').style.display = 'block';
     if (u) { $('err').textContent = 'That account is not an admin.'; auth.signOut(); }
   }
 });

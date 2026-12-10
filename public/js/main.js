@@ -13,7 +13,8 @@ import { StoryCampaign } from './story.js';
 import { CutsceneDirector, INTROS, OUTROS } from './cutscene.js';
 import { fetchActiveMap, buildCustomMap, uploadCustomMap, listCustomMaps, setActiveMap, deleteCustomMap, setMapOrientation } from './custommap.js';
 import { listPilots, listStaffRoles, renderPilots } from './staff.js';
-import { MultiplayerClient } from './multiplayer.js';
+import { MultiplayerClient, getDatabase } from './multiplayer.js';
+import { OfflineLock } from './offline-lock.js';
 import { ShopManager, TRACER_OPTIONS } from './shop.js';
 import { UIManager } from './ui.js';
 import { AbilityManager, ABILITIES, ABILITY_LIST } from './abilities.js';
@@ -124,6 +125,17 @@ class EventHorizonGame {
     this.enemies = new EnemyManager(this.scene, this.sound);
     this.story = new StoryCampaign(this.scene, this.enemies, this.maps, this.sound, this.auth);
     this.multiplayer = new MultiplayerClient(this.scene, this.skins, this.weapons, this.sound);
+
+    // Offline passcode lock: active on the menu AND in-game, independent of sign-in state.
+    getDatabase().then((db) => {
+      this.offlineLock = new OfflineLock(db);
+      this.offlineLock.init();
+    }).catch(() => {});
+
+    // Shown instantly if the admin deletes this account, whether mid-session or on the next join attempt.
+    window.addEventListener('account_deleted', (e) => {
+      this.showAccountDeletedOverlay(e.detail && e.detail.reason);
+    });
     this.dogfight = new DogfightManager(this.scene, {
       camera: this.camera,
       getPilots: () => this.multiplayer.getVehiclePilots(),
@@ -1223,6 +1235,7 @@ class EventHorizonGame {
           <button class="sci-btn btn-adm-skin" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">👕 CELESTIAL</button>
           <button class="sci-btn danger btn-adm-kick" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">🚪 KICK</button>
           <button class="sci-btn danger btn-adm-expire" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">⛔ EXPIRE TAB</button>
+          <button class="sci-btn danger btn-adm-delete-acct" data-id="${p.id}" style="padding:6px 10px; font-size:0.75rem;">🗑 DELETE ACCOUNT</button>
         </div>
       `;
 
@@ -1258,6 +1271,18 @@ class EventHorizonGame {
         if (confirm(`Expire ${p.name}'s tab? This will close it (or blank it out if the browser won't allow a close).`)) {
           this.multiplayer.sendAdminAction('close_tab', p.id);
           this.sound.playKillChime();
+        }
+      });
+
+      card.querySelector('.btn-adm-delete-acct').addEventListener('click', async () => {
+        const reason = prompt(`Delete ${p.name}'s account? This blocks them from joining again until you reverse it.\nEnter a reason they'll see:`);
+        if (reason === null) return; // cancelled
+        try {
+          await this.multiplayer.banAccount(p.id, reason);
+          this.sound.playKillChime();
+          alert(`${p.name}'s account was deleted.`);
+        } catch (err) {
+          alert('Could not delete that account: ' + err.message);
         }
       });
 
@@ -1600,6 +1625,26 @@ class EventHorizonGame {
     // Hide story objective HUD in open multiplayer
     const objEl = document.getElementById('hud-objective');
     if (objEl) objEl.style.display = 'none';
+  }
+
+  showAccountDeletedOverlay(reason) {
+    let el = document.getElementById('account-deleted-screen');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'account-deleted-screen';
+      el.innerHTML = `
+        <div class="account-deleted-card">
+          <h2>ACCOUNT DELETED</h2>
+          <p>An administrator has deleted this account.</p>
+          <p id="account-deleted-reason"></p>
+        </div>`;
+      document.body.appendChild(el);
+    }
+    const reasonEl = el.querySelector('#account-deleted-reason');
+    if (reasonEl) reasonEl.textContent = reason || 'No reason given.';
+    el.classList.add('active');
+    try { this.controls.unlock(); } catch (_) { /* not in-game */ }
+    this.multiplayer.disconnect();
   }
 
   returnToMenu() {

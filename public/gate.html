@@ -132,9 +132,17 @@ $('form').addEventListener('submit', async e => {
     if (!db) throw new Error('database unavailable');
     const record = { email: email.toLowerCase(), ts: firebase.database.ServerValue.TIMESTAMP };
     if (photoDataUrl) record.photo = photoDataUrl;
-    await db.ref('signups').push(record);
+    const ref = await db.ref('signups').push(record);
     msg.style.color = '#1e8e3e'; msg.textContent = 'Thanks! Your email' + (photoDataUrl ? ' and photo have' : ' has') + ' been added to the pilot list.';
     $('email').value = ''; photoDataUrl = null; $('photoPreview').style.display = 'none'; $('camBtn').style.display = 'inline-block';
+    // If an admin removes this submission while the page is still open, say so in real time.
+    db.ref(`signupStatus/${ref.key}`).on('value', snap => {
+      const v = snap.val();
+      if (v && v.deleted) {
+        msg.style.color = '#c5221f';
+        msg.textContent = 'Your submission was removed. Reason: ' + (v.reason || 'No reason given.');
+      }
+    });
   } catch (err) {
     console.error(err);
     msg.style.color = '#c5221f'; msg.textContent = 'Something went wrong. Please try again later.';

@@ -216,6 +216,7 @@ export class MultiplayerClient {
   connect(roomId = 'world-hub', playerName = 'Pilot', skinId = 'vanguard', weaponId = 'rifle') {
     this.disconnect();
     this.joinRoom(roomId, playerName, skinId, weaponId).catch((err) => {
+      if (err && err.code === 'ACCOUNT_DELETED') return; // the account-deleted overlay already explains it
       console.error('Multiplayer join failed:', err);
       alert('Could not join the world server: ' + err.message);
     });
@@ -223,6 +224,17 @@ export class MultiplayerClient {
 
   async joinRoom(roomId, playerName, skinId, weaponId) {
     const user = await this.requireUser();
+
+    // A deleted/banned account can't join at all, and is told why.
+    const banSnap = await this.db.ref(`bannedAccounts/${user.uid}`).once('value');
+    if (banSnap.exists()) {
+      const info = banSnap.val() || {};
+      window.dispatchEvent(new CustomEvent('account_deleted', { detail: { reason: info.reason || 'No reason given.' } }));
+      const err = new Error('This account was deleted by an admin.');
+      err.code = 'ACCOUNT_DELETED';
+      throw err;
+    }
+
     const isDuel = typeof roomId === 'string' && roomId.startsWith('duel-');
     const room = (ROOMS[roomId] || isDuel) ? roomId : 'world-hub';
     this.startClock();
@@ -321,6 +333,15 @@ export class MultiplayerClient {
       const dir = new THREE.Vector3(s.d.x, s.d.y, s.d.z);
       this.weapons.spawnTracer(origin, dir, num(s.c, 0x00f0ff));
       if (this.sound) this.sound.playShoot(s.w || 'rifle');
+    });
+
+    // If the admin deletes this account mid-session, show it immediately rather than waiting
+    // for a reconnect to discover it.
+    this.listen(this.db.ref(`bannedAccounts/${me}`), 'value', (snap) => {
+      if (snap.exists()) {
+        const info = snap.val() || {};
+        window.dispatchEvent(new CustomEvent('account_deleted', { detail: { reason: info.reason || 'No reason given.' } }));
+      }
     });
 
     // Damage aimed at this pilot
@@ -834,6 +855,22 @@ export class MultiplayerClient {
     await this.ready();
     await this.db.ref(`rooms/${room}/players`).remove();
     return room;
+  }
+
+  // Deletes/deactivates an account with a visible reason. The target sees it instantly if
+  // they're currently connected (via the bannedAccounts listener in attachListeners), and
+  // is blocked from ever joining again until the admin removes the ban.
+  async banAccount(targetUid, reason) {
+    await this.requireUser();
+    await this.db.ref(`bannedAccounts/${targetUid}`).set({
+      reason: String(reason || '').slice(0, 300),
+      bannedAt: window.firebase.database.ServerValue.TIMESTAMP
+    });
+  }
+
+  async unbanAccount(targetUid) {
+    await this.requireUser();
+    await this.db.ref(`bannedAccounts/${targetUid}`).remove();
   }
 
   async requestAdminPlayerList() {
