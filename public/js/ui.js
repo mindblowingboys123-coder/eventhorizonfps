@@ -123,7 +123,7 @@ export class UIManager {
 
     if (nameEl) nameEl.innerText = weapon.name;
     if (curEl) curEl.innerText = curAmmo;
-    if (resEl) resEl.innerText = resAmmo;
+    if (resEl) resEl.innerText = (resAmmo === Infinity) ? '∞' : resAmmo;
   }
 
   showReloading(isReloading) {
@@ -289,6 +289,7 @@ export class UIManager {
         <td style="color:#00ff88;">${p.kills || 0}</td>
         <td style="color:#ff0055;">${p.deaths || 0}</td>
         <td style="color:var(--primary-gold); font-weight:700;">${p.score || 0}</td>
+        <td>${p.id ? `<button class="sci-btn btn-duel-invite" data-uid="${p.id}" data-name="${(p.name || 'Pilot').replace(/"/g, '&quot;')}" style="padding:4px 10px; font-size:0.7rem;">1V1</button>` : ''}</td>
       `;
       tbody.appendChild(tr);
     });

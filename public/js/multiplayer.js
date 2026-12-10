@@ -206,7 +206,9 @@ export class MultiplayerClient {
 
   async currentMapId(room) {
     const snap = await this.db.ref(`rooms/${room}/meta/map`).once('value');
-    return snap.exists() ? this.parseRoomMap(snap.val()).base : ROOMS[room].map;
+    if (snap.exists()) return this.parseRoomMap(snap.val()).base;
+    // A 1v1 duel room has no static ROOMS entry -- it always plays on the Twin Halls layout.
+    return ROOMS[room] ? ROOMS[room].map : 'twin';
   }
 
   // ---------- joining and leaving ----------
@@ -221,7 +223,8 @@ export class MultiplayerClient {
 
   async joinRoom(roomId, playerName, skinId, weaponId) {
     const user = await this.requireUser();
-    const room = ROOMS[roomId] ? roomId : 'world-hub';
+    const isDuel = typeof roomId === 'string' && roomId.startsWith('duel-');
+    const room = (ROOMS[roomId] || isDuel) ? roomId : 'world-hub';
     this.startClock();
 
     // Stop listening to the room we were in before, so its events cannot reach this one
@@ -863,6 +866,92 @@ export class MultiplayerClient {
         playerCount: Object.keys(players).length
       };
     }));
+  }
+
+  // ---------- 1v1 duel invites ----------
+  // A duel room is a private, unlisted instance (id "duel-<sender>-<time>") that always
+  // plays on the Twin Halls layout. Two ways to get someone into one:
+  //  - sendDuelInvite(uid): targets a player currently visible in your room.
+  //  - createDuelLink(): makes a one-time code/link for someone who isn't in the room.
+
+  newDuelRoomId(myUid) {
+    return `duel-${String(myUid).slice(0, 6)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  // Invite a currently-visible player by uid. They'll see it via listenForIncomingInvites().
+  async sendDuelInvite(toUid, toName) {
+    const user = await this.requireUser();
+    if (!toUid || toUid === user.uid) return null;
+    const roomId = this.newDuelRoomId(user.uid);
+    const inviteId = this.db.ref().push().key;
+    const payload = {
+      from: user.uid, fromName: this.myName || 'Pilot',
+      to: toUid, toName: toName || 'Pilot',
+      roomId, status: 'pending', createdAt: this.now()
+    };
+    await Promise.all([
+      this.db.ref(`invites/${toUid}/${inviteId}`).set(payload),
+      this.db.ref(`outgoingInvites/${user.uid}/${inviteId}`).set(payload)
+    ]);
+    return inviteId;
+  }
+
+  // Call once after sign-in (menu or in-game) to be notified of incoming duel invites.
+  // Returns a promise resolving to an unsubscribe function.
+  async listenForIncomingInvites(onInvite) {
+    const user = await this.requireUser();
+    const ref = this.db.ref(`invites/${user.uid}`);
+    const handler = ref.on('child_added', (snap) => {
+      const v = snap.val();
+      if (v && v.status === 'pending') onInvite({ id: snap.key, ...v });
+    });
+    return () => ref.off('child_added', handler);
+  }
+
+  // Call after sending an invite to learn when the recipient accepts/declines.
+  // Returns a promise resolving to an unsubscribe function.
+  async listenForInviteResponses(onResponse) {
+    const user = await this.requireUser();
+    const ref = this.db.ref(`outgoingInvites/${user.uid}`);
+    const handler = ref.on('child_changed', (snap) => {
+      const v = snap.val();
+      if (v) onResponse({ id: snap.key, ...v });
+    });
+    return () => ref.off('child_changed', handler);
+  }
+
+  // Recipient calls this with the invite object received from listenForIncomingInvites().
+  // Returns the roomId to join if accepted, or null if declined.
+  async respondToInvite(invite, accept) {
+    await this.requireUser();
+    const update = { status: accept ? 'accepted' : 'declined' };
+    await Promise.all([
+      this.db.ref(`invites/${invite.to}/${invite.id}`).update(update),
+      this.db.ref(`outgoingInvites/${invite.from}/${invite.id}`).update(update)
+    ]);
+    return accept ? invite.roomId : null;
+  }
+
+  // Makes a one-time code + shareable link for someone who isn't currently in your room.
+  async createDuelLink() {
+    const user = await this.requireUser();
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const roomId = this.newDuelRoomId(user.uid);
+    await this.db.ref(`duelCodes/${code}`).set({
+      from: user.uid, fromName: this.myName || 'Pilot', roomId, createdAt: this.now()
+    });
+    return { code, roomId, link: `${location.origin}${location.pathname}?duel=${code}` };
+  }
+
+  // Redeems a duel code (from createDuelLink). Returns the roomId, or null if invalid/used.
+  async redeemDuelCode(code) {
+    await this.requireUser();
+    const ref = this.db.ref(`duelCodes/${String(code).trim().toUpperCase()}`);
+    const snap = await ref.once('value');
+    const v = snap.val();
+    if (!v) return null;
+    ref.remove().catch(() => {});
+    return v.roomId;
   }
 
   // ---------- remote pilots ----------

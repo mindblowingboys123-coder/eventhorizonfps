@@ -282,6 +282,8 @@ class EventHorizonGame {
       }
     });
 
+    this.setupDuelUI();
+
     // Account & Firebase Modal
     const btnOpenAccount = document.getElementById('btn-open-account');
     const badgeFirebase = document.getElementById('firebase-status-badge');
@@ -1438,6 +1440,126 @@ class EventHorizonGame {
     }
   }
 
+  // 1v1 duel invites: scoreboard "1V1" buttons, the menu's create-link/join-code controls,
+  // the ?duel=CODE auto-join, and the incoming-invite toast.
+  setupDuelUI() {
+    const statusEl = document.getElementById('duel-status');
+    const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-duel-invite');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        await this.multiplayer.sendDuelInvite(btn.dataset.uid, btn.dataset.name);
+        setStatus(`Duel invite sent to ${btn.dataset.name}.`);
+      } catch (err) {
+        setStatus('Could not send the invite: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    const btnCreate = document.getElementById('btn-duel-create-link');
+    const readout = document.getElementById('duel-link-readout');
+    if (btnCreate) {
+      btnCreate.addEventListener('click', async () => {
+        btnCreate.disabled = true;
+        try {
+          const { link, code } = await this.multiplayer.createDuelLink();
+          if (readout) {
+            readout.style.display = 'block';
+            readout.textContent = `${link}  (code: ${code})`;
+          }
+          try {
+            await navigator.clipboard.writeText(link);
+            setStatus('Duel link copied to clipboard - send it to anyone.');
+          } catch (_) {
+            setStatus('Duel link ready above - copy it and send it.');
+          }
+        } catch (err) {
+          setStatus('Could not create a duel link: ' + err.message);
+        } finally {
+          btnCreate.disabled = false;
+        }
+      });
+    }
+
+    const btnJoinCode = document.getElementById('btn-duel-join-code');
+    const codeInput = document.getElementById('duel-code-input');
+    const tryJoinCode = async () => {
+      const code = (codeInput && codeInput.value || '').trim();
+      if (!code) return;
+      setStatus('Looking up that code...');
+      try {
+        const roomId = await this.multiplayer.redeemDuelCode(code);
+        if (roomId) {
+          setStatus('');
+          this.startMultiplayerMode(roomId);
+        } else {
+          setStatus('That duel code is invalid or already used.');
+        }
+      } catch (err) {
+        setStatus('Could not join: ' + err.message);
+      }
+    };
+    if (btnJoinCode) btnJoinCode.addEventListener('click', tryJoinCode);
+    if (codeInput) codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryJoinCode(); });
+
+    // A link opened as ?duel=CODE joins automatically once signed in.
+    const urlCode = new URLSearchParams(location.search).get('duel');
+    if (urlCode) {
+      history.replaceState(null, '', location.pathname);
+      this.multiplayer.redeemDuelCode(urlCode).then((roomId) => {
+        if (roomId) this.startMultiplayerMode(roomId);
+        else setStatus('That duel link has expired or was already used.');
+      }).catch(() => {});
+    }
+
+    // Incoming invite toast
+    const toast = document.getElementById('duel-invite-toast');
+    const toastText = document.getElementById('duel-invite-text');
+    const btnAccept = document.getElementById('btn-duel-accept');
+    const btnDecline = document.getElementById('btn-duel-decline');
+    let pendingInvite = null;
+
+    this.multiplayer.listenForIncomingInvites((invite) => {
+      pendingInvite = invite;
+      if (toastText) toastText.textContent = `${invite.fromName || 'A pilot'} wants a 1v1 duel`;
+      if (toast) toast.classList.remove('hidden');
+    }).catch(() => {});
+
+    if (btnAccept) {
+      btnAccept.addEventListener('click', async () => {
+        if (!pendingInvite) return;
+        const invite = pendingInvite;
+        pendingInvite = null;
+        if (toast) toast.classList.add('hidden');
+        const roomId = await this.multiplayer.respondToInvite(invite, true);
+        if (roomId) this.startMultiplayerMode(roomId);
+      });
+    }
+    if (btnDecline) {
+      btnDecline.addEventListener('click', async () => {
+        if (!pendingInvite) return;
+        const invite = pendingInvite;
+        pendingInvite = null;
+        if (toast) toast.classList.add('hidden');
+        await this.multiplayer.respondToInvite(invite, false);
+      });
+    }
+
+    // Tell the sender once the other pilot responds
+    this.multiplayer.listenForInviteResponses((resp) => {
+      if (resp.status === 'accepted') {
+        setStatus(`${resp.toName || 'They'} accepted - joining the duel...`);
+        this.startMultiplayerMode(resp.roomId);
+      } else if (resp.status === 'declined') {
+        setStatus(`${resp.toName || 'They'} declined the duel.`);
+      }
+    }).catch(() => {});
+  }
+
   startMultiplayerMode(roomId = 'world-hub') {
     if (roomId === 'custom-stl' && !this.customMapLoaded) {
       this.loadCustomMap(roomId);
@@ -1456,6 +1578,7 @@ class EventHorizonGame {
     if (roomId === 'dogfight') mapId = 'dogfight';
     if (roomId === 'twin-halls' || roomId === 'ctf-twin') mapId = 'twin';
     if (roomId === 'custom-stl') mapId = 'custom';
+    if (roomId.startsWith('duel-')) mapId = 'twin'; // private 1v1 duel room
 
     const mapData = this.maps.loadMap(mapId);
     this.controls.setColliders(mapData.colliders);

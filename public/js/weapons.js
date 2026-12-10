@@ -108,7 +108,9 @@ export class WeaponManager {
       this.weapons[key] = {
         ...WEAPON_DEFS[key],
         currentMag: WEAPON_DEFS[key].magSize,
-        reserve: WEAPON_DEFS[key].reserveAmmo
+        // Reserve ammo is unlimited for every weapon: you never run dry, but the
+        // magazine still empties as you fire and a reload still takes reloadTime.
+        reserve: Infinity
       };
     }
 
@@ -381,7 +383,7 @@ export class WeaponManager {
 
   reload() {
     const w = this.getActiveWeapon();
-    if (this.isReloading || w.currentMag === w.magSize || w.reserve <= 0) return;
+    if (this.isReloading || w.currentMag === w.magSize) return;
 
     this.isReloading = true;
     this.reloadProgress = 0;
@@ -393,12 +395,8 @@ export class WeaponManager {
     }));
 
     setTimeout(() => {
-      const needed = w.magSize - w.currentMag;
-      const amount = Math.min(needed, w.reserve);
-      w.currentMag += amount;
-      if (w.id !== 'blaster') {
-        w.reserve -= amount;
-      }
+      // Reserve ammo is unlimited, so a reload always fully refills the magazine.
+      w.currentMag = w.magSize;
       this.isReloading = false;
 
       window.dispatchEvent(new CustomEvent('ammo_updated', {

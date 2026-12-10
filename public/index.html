@@ -197,6 +197,24 @@
               <button class="sci-btn" id="btn-refresh-servers" style="padding: 8px 16px; font-size:0.85rem;">🔄 REFRESH</button>
             </div>
 
+            <div class="server-item" id="duel-panel" style="flex-direction:column; align-items:stretch; gap:10px;">
+              <div class="server-info">
+                <h4>1v1 Duel</h4>
+                <div class="server-meta">
+                  <span>MAP: Twin Halls, private instance</span>
+                  <span>MODE: Head to head, invite only</span>
+                </div>
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <button class="sci-btn" id="btn-duel-create-link" style="padding:8px 16px; font-size:0.85rem;">CREATE DUEL LINK</button>
+                <input type="text" id="duel-code-input" placeholder="ENTER DUEL CODE" maxlength="8"
+                  style="flex:1; min-width:160px; background:var(--panel-bg, #0a1420); border:1px solid var(--line-color, #1c3346); color:var(--text-main,#cfe8f3); padding:8px 10px; font-family:var(--font-mono); letter-spacing:2px;">
+                <button class="sci-btn" id="btn-duel-join-code" style="padding:8px 16px; font-size:0.85rem;">JOIN</button>
+              </div>
+              <div id="duel-link-readout" style="display:none; font-family:var(--font-mono); font-size:0.8rem; color:var(--primary-cyan); word-break:break-all;"></div>
+              <div id="duel-status" style="font-size:0.8rem; color:var(--text-muted);"></div>
+            </div>
+
             <div class="server-list" id="server-list-container">
               <!-- Dynamically populated or default rooms -->
               <div class="server-item">
@@ -827,12 +845,22 @@
             <th>KILLS</th>
             <th>DEATHS</th>
             <th>SCORE</th>
+            <th>DUEL</th>
           </tr>
         </thead>
         <tbody id="score-table-body">
           <!-- Populated by JS -->
         </tbody>
       </table>
+    </div>
+
+    <!-- INCOMING 1v1 DUEL INVITE -->
+    <div id="duel-invite-toast" class="interactive hidden" style="position:fixed; top:90px; right:24px; z-index:500; background:var(--panel-bg,#0a1420); border:1px solid var(--primary-cyan); padding:14px 18px; border-radius:4px; min-width:240px;">
+      <div style="color:var(--primary-cyan); font-family:var(--font-display); letter-spacing:1px; margin-bottom:6px;" id="duel-invite-text">Pilot wants a 1v1 duel</div>
+      <div style="display:flex; gap:8px;">
+        <button class="sci-btn primary" id="btn-duel-accept" style="padding:6px 14px; font-size:0.8rem;">ACCEPT</button>
+        <button class="sci-btn" id="btn-duel-decline" style="padding:6px 14px; font-size:0.8rem;">DECLINE</button>
+      </div>
     </div>
 
   </div>

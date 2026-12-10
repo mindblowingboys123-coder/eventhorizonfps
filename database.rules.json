@@ -99,6 +99,30 @@
       ".read": true,
       ".write": true
     },
+    "invites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "$inviteId": {
+          ".write": "auth != null && (auth.uid == $uid || (newData.child('from').val() == auth.uid && newData.child('to').val() == $uid))",
+          ".validate": "newData.hasChildren(['from', 'to', 'roomId', 'status'])"
+        }
+      }
+    },
+    "outgoingInvites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "$inviteId": {
+          ".write": "auth != null && (auth.uid == $uid || (newData.child('from').val() == $uid && newData.child('to').val() == auth.uid))",
+          ".validate": "newData.hasChildren(['from', 'to', 'roomId', 'status'])"
+        }
+      }
+    },
+    "duelCodes": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null"
+      }
+    },
     "signups": {
       ".read": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true",
       "$id": {
