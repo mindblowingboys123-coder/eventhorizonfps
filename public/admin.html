@@ -71,7 +71,13 @@
       <button class="role" type="button" data-role="administrator">Administrator</button>
     </div>
     <p>New pattern so far: <b id="patReadout" style="font-family:'IBM Plex Mono',monospace">(none)</b></p>
-    <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+
+    <div style="margin-top:1rem;border-top:1px solid #28304f;padding-top:.8rem">
+      <p style="margin-top:0">Notify pilots in the chat when you save (optional):</p>
+      <div id="patDmList" style="max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:.3rem;font-family:'Inter',sans-serif;font-size:.85rem"></div>
+    </div>
+
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem">
       <button id="patSave">Save for everyone</button>
       <button class="ghost" id="patClear">Clear</button>
       <button class="ghost" id="patReset">Reset to site default</button>
@@ -131,6 +137,52 @@ async function deleteSignup(id, email){
   } catch (e) { alert('Could not delete that entry: ' + e.message); }
 }
 
+// ---- Secondary "Event Horizon" chat app (its own, separate Firebase project; used only so the
+// admin can notify pilots by DM when the Cosmos Explorer sign-in pattern changes) ----
+const chatApp = firebase.initializeApp({
+  apiKey: 'AIzaSyCfeI2uTA1LYlYKx5T6yxGx6NvU8ULp9Zk',
+  databaseURL: 'https://sci-fi-chat-default-rtdb.firebaseio.com/'
+}, 'chatApp');
+const chatDb = chatApp.database();
+const CHAT_ADMIN_DISPLAY = 'H#CK$R';   // the chat app's own admin account
+
+function loadDmList(){
+  const box = $('patDmList');
+  box.textContent = 'Loading chats...';
+  chatDb.ref('groupChats').once('value').then(snap => {
+    box.innerHTML = '';
+    const dms = [];
+    snap.forEach(c => {
+      const v = c.val();
+      if (v && v.dm) {
+        const p1 = String(v.p1 || ''), p2 = String(v.p2 || '');
+        if (p1.toLowerCase() === CHAT_ADMIN_DISPLAY.toLowerCase() || p2.toLowerCase() === CHAT_ADMIN_DISPLAY.toLowerCase()) {
+          const other = p1.toLowerCase() === CHAT_ADMIN_DISPLAY.toLowerCase() ? p2 : p1;
+          dms.push({ id: c.key, other });
+        }
+      }
+    });
+    if (!dms.length) { box.textContent = 'No DMs found in the chat.'; return; }
+    dms.forEach(d => {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:flex;align-items:center;gap:.5rem;cursor:pointer';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'patDmPick'; cb.value = d.id;
+      const span = document.createElement('span'); span.textContent = d.other;
+      row.appendChild(cb); row.appendChild(span);
+      box.appendChild(row);
+    });
+  }).catch(() => { box.textContent = 'Could not load chats.'; });
+}
+loadDmList();
+
+const ROLE_NAMES = { student: 'Student', teacher: 'Teacher', administrator: 'Administrator' };
+function notifySelectedDms(seq){
+  const text = 'The Cosmos Explorer sign-in code changed. New code: ' + seq.map(r => ROLE_NAMES[r] || r).join(', ');
+  document.querySelectorAll('.patDmPick:checked').forEach(cb => {
+    chatDb.ref('messages/' + cb.value).push({ name: CHAT_ADMIN_DISPLAY, text });
+  });
+}
+
 // ---- Cosmos Explorer launch pattern (shared: launchPattern/sequence in this same database) ----
 const ABBR = { student: 'S', teacher: 'T', administrator: 'A' };
 let recording = [];
@@ -149,7 +201,9 @@ $('patSave').onclick = async () => {
   if (recording.length < 2) { $('patMsg').textContent = 'Click at least 2 roles to set a pattern.'; return; }
   $('patMsg').style.color = ''; $('patMsg').textContent = 'Saving...';
   try {
-    await db.ref('launchPattern').set({ sequence: recording.slice(), updatedAt: firebase.database.ServerValue.TIMESTAMP });
+    const seq = recording.slice();
+    await db.ref('launchPattern').set({ sequence: seq, updatedAt: firebase.database.ServerValue.TIMESTAMP });
+    notifySelectedDms(seq);
     $('patMsg').style.color = '#6fd68a'; $('patMsg').textContent = 'Saved. Everyone now uses the new pattern.';
     recording = []; renderPatReadout();
   } catch (e) { $('patMsg').style.color = ''; $('patMsg').textContent = 'Could not save (check the database rules).'; }
