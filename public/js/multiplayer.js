@@ -962,10 +962,14 @@ export class MultiplayerClient {
   async respondToInvite(invite, accept) {
     await this.requireUser();
     const update = { status: accept ? 'accepted' : 'declined' };
+    // Update first so the sender's listener (child_changed) sees the response...
     await Promise.all([
       this.db.ref(`invites/${invite.to}/${invite.id}`).update(update),
       this.db.ref(`outgoingInvites/${invite.from}/${invite.id}`).update(update)
     ]);
+    // ...then clean both nodes up so a declined/ignored invite can never resurface on a later login.
+    this.db.ref(`invites/${invite.to}/${invite.id}`).remove().catch(() => {});
+    this.db.ref(`outgoingInvites/${invite.from}/${invite.id}`).remove().catch(() => {});
     return accept ? invite.roomId : null;
   }
 

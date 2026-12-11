@@ -1549,9 +1549,13 @@ class EventHorizonGame {
     let pendingInvite = null;
 
     this.multiplayer.listenForIncomingInvites((invite) => {
+      // Ignore stale invites (e.g. old test ones sitting in the database) - only show one
+      // sent in the last 2 minutes.
+      const age = invite.createdAt ? (Date.now() - invite.createdAt) : 0;
+      if (age > 2 * 60 * 1000) return;
       pendingInvite = invite;
       if (toastText) toastText.textContent = `${invite.fromName || 'A pilot'} wants a 1v1 duel`;
-      if (toast) toast.classList.remove('hidden');
+      if (toast) toast.style.display = 'block';
     }).catch(() => {});
 
     if (btnAccept) {
@@ -1559,7 +1563,7 @@ class EventHorizonGame {
         if (!pendingInvite) return;
         const invite = pendingInvite;
         pendingInvite = null;
-        if (toast) toast.classList.add('hidden');
+        if (toast) toast.style.display = 'none';
         const roomId = await this.multiplayer.respondToInvite(invite, true);
         if (roomId) this.startMultiplayerMode(roomId);
       });
@@ -1569,7 +1573,7 @@ class EventHorizonGame {
         if (!pendingInvite) return;
         const invite = pendingInvite;
         pendingInvite = null;
-        if (toast) toast.classList.add('hidden');
+        if (toast) toast.style.display = 'none';
         await this.multiplayer.respondToInvite(invite, false);
       });
     }
