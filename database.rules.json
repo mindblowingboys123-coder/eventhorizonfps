@@ -2,6 +2,10 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "launchPattern": {
+      ".read": true,
+      ".write": "auth != null && ((auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('staff/' + auth.uid + '/core').val() == true)"
+    },
     "rooms": {
       "$room": {
         ".read": "auth != null",
