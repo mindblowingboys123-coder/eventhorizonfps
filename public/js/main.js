@@ -1491,17 +1491,21 @@ class EventHorizonGame {
       btnCreate.addEventListener('click', async () => {
         btnCreate.disabled = true;
         try {
-          const { link, code } = await this.multiplayer.createDuelLink();
+          const { link, code, roomId } = await this.multiplayer.createDuelLink();
           if (readout) {
             readout.style.display = 'block';
             readout.textContent = `${link}  (code: ${code})`;
           }
           try {
             await navigator.clipboard.writeText(link);
-            setStatus('Duel link copied to clipboard - send it to anyone.');
+            setStatus('Duel link copied to clipboard - send it to anyone. Joining your duel room now...');
           } catch (_) {
-            setStatus('Duel link ready above - copy it and send it.');
+            // Clipboard write failed and the menu is about to be replaced by the game, so make
+            // sure the link/code isn't lost - surface it directly.
+            alert(`Could not copy automatically. Your duel link:\n${link}\n\n(code: ${code})`);
           }
+          // You made the room, so you should be in it right away rather than waiting on the menu.
+          this.startMultiplayerMode(roomId);
         } catch (err) {
           setStatus('Could not create a duel link: ' + err.message);
         } finally {
