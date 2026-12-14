@@ -383,6 +383,12 @@ export class MultiplayerClient {
       }
     });
 
+    // Domain expansions: the overlord writes one cast here; every client applies it to itself
+    this.listen(R('domain'), 'value', (snap) => {
+      const v = snap.val();
+      if (v && v.at) window.dispatchEvent(new CustomEvent('domain_event', { detail: v }));
+    });
+
     // Room map and Singularity Collapse share one value (meta/map), so they always arrive together
     let roomPrimed = false;
     let lastRoomRaw = null;
@@ -449,6 +455,25 @@ export class MultiplayerClient {
     window.dispatchEvent(new CustomEvent('self_damaged', { detail: { damage: dmg, health, shield } }));
 
     if (health <= 0) this.die(h.from, h.fromName, h.w);
+  }
+
+  // Overlord only: casts a domain at a point in the current room. Returns true when the server accepted it.
+  async triggerDomain({ id, x, y, z, by }) {
+    if (!this.isConnected || !this.db || !this.currentRoom) return false;
+    const payload = {
+      id, x, y, z,
+      at: this.now(),
+      byId: this.myUid || '',
+      by: String(by || 'OVERLORD').replace(/[.#$\[\]]/g, '/')
+    };
+    try {
+      await this.db.ref(`rooms/${this.currentRoom}/domain`).set(payload);
+      return true;
+    } catch (e) {
+      console.error('Domain refused:', e);
+      alert('The server refused the domain expansion. Only the overlord account can cast one.');
+      return false;
+    }
   }
 
   triggerCataclysm(base = 'singularity') {

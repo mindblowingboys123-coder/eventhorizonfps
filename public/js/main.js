@@ -21,6 +21,7 @@ import { AbilityManager, ABILITIES, ABILITY_LIST } from './abilities.js';
 import { GadgetManager } from './gadgets.js';
 import { DogfightManager, VEHICLE_DAMAGE_SCALE, SAND_MAX } from './dogfight.js';
 import { InventoryPanel } from './inventory.js';
+import { DomainSystem, DOMAINS, DOMAIN_COOLDOWN_MS, openDomainMenu, closeDomainMenu, isDomainMenuOpen } from './domains.js';
 const CATACLYSM_MS = 10 * 60 * 1000; // how long the centre floor stays broken
 const SHATTERED_SPAWN = { x: 0, y: 3, z: 0 }; // core island on the shattered floor map
 
@@ -115,6 +116,8 @@ class EventHorizonGame {
       now: () => this.multiplayer.now()
     });
     this.matchWeapons = new Set();
+    this.domains = new DomainSystem(this.scene);
+    this.domainReadyAt = 0;
     this.pickups = new PickupManager({
       maps: this.maps,
       onHealth: (n) => this.healPlayer(n),
@@ -439,7 +442,7 @@ class EventHorizonGame {
     // Pointer lock events
     window.addEventListener('pointer_lock_change', (e) => {
       if (this.strike) return; // the overhead targeting view frees the mouse on purpose
-      if (!e.detail.isLocked && this.gameState !== 'MENU' && !(this.inventory && this.inventory.open)) {
+      if (!e.detail.isLocked && this.gameState !== 'MENU' && !(this.inventory && this.inventory.open) && !isDomainMenuOpen()) {
         this.ui.togglePauseMenu(true);
       } else {
         this.ui.togglePauseMenu(false);
@@ -496,13 +499,35 @@ class EventHorizonGame {
 
     // Shooting with Left Click. Manning a stinger station, left click is its trigger instead.
     this.canvas.addEventListener('mousedown', (e) => {
-      if (e.button === 0 && this.controls.isLocked && !this.isDead) {
+      if (e.button === 0 && this.controls.isLocked && !this.isDead && !this.domains.frozen(this.multiplayer.now())) {
         if (this.dogfight.holding || this.dogfight.roofSeat || this.dogfight.gunner) this.dogfight.setTrigger(true);
         else this.triggerPlayerShoot();
       }
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.dogfight.setTrigger(false);
+    });
+
+    // Overlord domain expansions: K opens the menu; in the menu, 1-8 cast, Esc or K closes it
+    document.addEventListener('keydown', (e) => {
+      if (!this.auth.roles.overlord) return;
+      if (isDomainMenuOpen()) {
+        if (e.code === 'KeyK' || e.code === 'Escape') {
+          e.preventDefault();
+          this.closeDomainMenu();
+          return;
+        }
+        const n = Number(e.key);
+        if (n >= 1 && n <= DOMAINS.length && !e.repeat) {
+          e.preventDefault();
+          this.castDomain(n);
+        }
+        return;
+      }
+      if (e.code === 'KeyK' && !e.repeat && this.gameState === 'MULTIPLAYER' && !this.isDead) {
+        e.preventDefault();
+        this.openDomainMenu();
+      }
     });
 
     // Keybindings: 1-4 for weapons, R for reload
@@ -662,6 +687,7 @@ class EventHorizonGame {
     this.buildSelfGrantPanel();
     this.buildScopeOverlay();
     window.addEventListener('room_state', (e) => this.onRoomState(e.detail));
+    window.addEventListener('domain_event', (e) => this.domains.receive(e.detail, this.multiplayer.now(), this.domainCtx()));
 
     window.addEventListener('grants_updated', (e) => {
       this.remoteGrants = e.detail || null;
@@ -816,6 +842,55 @@ class EventHorizonGame {
       this.sound.playKillChime();
       this.syncCataclysm();
     });
+  }
+
+  // ---------- domain expansions (overlord) ----------
+
+  openDomainMenu() {
+    const left = this.domainReadyAt - performance.now();
+    this.controls.unlock(); // frees the mouse for the menu; the pause menu stays closed while it is open
+    openDomainMenu((id) => this.castDomain(id), left);
+  }
+
+  closeDomainMenu() {
+    closeDomainMenu();
+    this.controls.lock();
+  }
+
+  castDomain(id) {
+    if (!this.auth.roles.overlord || this.gameState !== 'MULTIPLAYER' || this.isDead) return;
+    const def = DOMAINS.find((d) => d.id === id);
+    if (!def) return;
+    const left = this.domainReadyAt - performance.now();
+    if (left > 0) {
+      this.ui.addChatMessage('⚡ DOMAIN', `Recharging: ${Math.ceil(left / 1000)}s left.`, true);
+      return;
+    }
+    const p = this.camera.position;
+    this.closeDomainMenu();
+    this.multiplayer.triggerDomain({ id, x: p.x, y: p.y - 1, z: p.z, by: this.multiplayer.myName }).then((ok) => {
+      if (ok) this.domainReadyAt = performance.now() + DOMAIN_COOLDOWN_MS;
+    });
+  }
+
+  // What the domain code needs from the game
+  domainCtx() {
+    return {
+      myUid: this.multiplayer.myUid,
+      pos: this.camera.position,
+      dead: this.isDead,
+      chat: (text) => this.ui.addChatMessage('⚡ DOMAIN', text, true),
+      takeDamage: (n) => this.takeDamage(n),
+      kill: () => this.takeDamage(this.maxHealth + this.shield + 1000),
+      heal: () => {
+        this.health = this.maxHealth;
+        this.ui.updateVitals(this.health, this.maxHealth, this.shield, this.maxShield);
+      },
+      push: (dx, dz) => {
+        this.controls.velocity.x += dx;
+        this.controls.velocity.z += dz;
+      }
+    };
   }
 
   // ---------- singularity collapse (admin) ----------
@@ -1656,6 +1731,10 @@ class EventHorizonGame {
   }
 
   returnToMenu() {
+    closeDomainMenu();
+    this.domains.clearDome();
+    this.domains.frozenUntil = 0;
+    this.domains.sentence = null;
     this.gameState = 'MENU';
     this.customMapLoaded = false; // the next join downloads the map again
     this.controls.unlock();
@@ -2166,6 +2245,11 @@ class EventHorizonGame {
       } else if (this.strike) {
         this.updateStrikeView();
       } else {
+        // Domain expansions: freeze and slow apply to the controls; pull is pushed onto the velocity
+        const mp = this.gameState === 'MULTIPLAYER';
+        if (mp) this.domains.update(delta, this.multiplayer.now(), this.domainCtx());
+        this.controls.domainFrozen = mp && this.domains.frozen(this.multiplayer.now());
+        this.controls.domainSlow = mp ? this.domains.slow : 1;
         this.controls.update(delta);
       }
       if (this.dogfight.holding && !this.dogfight.active) {

@@ -52,6 +52,9 @@ export class FPSControls {
 
     // Admin-granted movement: speedLevel 0-3 and fly on/off (set by main.js)
     this.grants = { speedLevel: 0, fly: false };
+    // Domain expansions (set by main.js): frozen stops all movement; slow multiplies speed
+    this.domainFrozen = false;
+    this.domainSlow = 1;
     this.voidRespawn = null; // where falling into the void puts you (set by main.js)
     this.flyUp = false;
 
@@ -281,6 +284,8 @@ export class FPSControls {
       this.camera.position.z > w.min.z && this.camera.position.z < w.max.z &&
       feetY > w.min.y - 0.1 && feetY < w.max.y + 0.5);
     if (inWater) baseSpeed *= 0.55;
+    if (this.domainFrozen) baseSpeed = 0;
+    else baseSpeed *= this.domainSlow;
 
     // Movement direction from input
     this.direction.z = Number(this.moveForward) - Number(this.moveBackward);

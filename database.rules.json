@@ -50,6 +50,9 @@
         },
         "hits": {
           ".write": "auth != null"
+        },
+        "domain": {
+          ".write": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true"
         }
       }
     },
