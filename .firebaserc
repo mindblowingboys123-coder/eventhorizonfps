@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "default": "eventhorizenfps"
+  },
+  "targets": {
+    "eventhorizenfps": {
+      "hosting": {
+        "game": ["sekfdnlsfnefoefnefwoefjdkk"]
+      }
+    }
+  }
+}
