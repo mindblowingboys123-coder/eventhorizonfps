@@ -8,7 +8,9 @@ const app = express();
 // Allow requests from your Firebase-hosted game
 const allowedOrigins = [
   'https://eventhorizenfps.web.app',
-  'https://eventhorizenfps.firebaseapp.com'
+  'https://eventhorizenfps.firebaseapp.com',
+  'https://sekfdnlsfnefoefnefwoefjdkk.web.app',
+  'https://sekfdnlsfnefoefnefwoefjdkk.firebaseapp.com'
 ];
 
 app.use((req, res, next) => {
