@@ -3,9 +3,14 @@
     "default": "eventhorizenfps"
   },
   "targets": {
-    "eventhorizenfps": {
+    "default": {
       "hosting": {
-        "game": ["sekfdnlsfnefoefnefwoefjdkk"]
+        "main": [
+          "eventhorizenfps"
+        ],
+        "game": [
+          "sekfdnlsfnefoefnefwoefjdkk"
+        ]
       }
     }
   }
