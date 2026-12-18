@@ -3,7 +3,7 @@
     "default": "eventhorizenfps"
   },
   "targets": {
-    "default": {
+    "eventhorizenfps": {
       "hosting": {
         "main": [
           "eventhorizenfps"
