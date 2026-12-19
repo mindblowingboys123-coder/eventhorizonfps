@@ -133,8 +133,8 @@
     "signups": {
       ".read": "auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true",
       "$id": {
-        ".write": "!data.exists() || (auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true)",
-        ".validate": "newData.hasChildren(['email', 'ts']) && newData.child('email').isString() && newData.child('email').val().length < 200 && (!newData.child('photo').exists() || (newData.child('photo').isString() && newData.child('photo').val().length < 400000))"
+        ".write": "!data.exists() || (auth != null && auth.token.email == 'mindblowingboys123@gmail.com' && auth.token.email_verified == true) || root.child('signupStatus/' + $id + '/requested').val() == true",
+        ".validate": "newData.hasChildren(['email', 'ts']) && newData.child('email').isString() && newData.child('email').val().length < 200 && (!newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length < 61)) && (!newData.child('photo').exists() || (newData.child('photo').isString() && newData.child('photo').val().length < 400000))"
       }
     },
     "signupStatus": {

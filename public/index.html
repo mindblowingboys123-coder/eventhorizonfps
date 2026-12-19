@@ -3,8 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <script>
-    /* Direct visits show the 404 page; the study-hub launcher sets __EH_HUB before the page runs. */
-    if (!window.__EH_HUB && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.stop && window.stop(); location.replace('/gate.html'); }
+    /* Direct visits show the 404 page unless this browser was let through (localStorage eh_pass)
+       or the study-hub launcher sets __EH_HUB before the page runs. */
+    (function () {
+      var pass = null;
+      try { pass = localStorage.getItem('eh_pass'); } catch (e) {}
+      var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+      if (!window.__EH_HUB && !local && !pass) { window.stop && window.stop(); location.replace('/gate.html'); return; }
+      // A visitor's pass is only good while the admin has not revoked it.
+      if (pass && pass !== 'admin' && !window.__EH_HUB && !local) {
+        fetch('https://eventhorizenfps-default-rtdb.firebaseio.com/signupStatus/' + encodeURIComponent(pass) + '/approved.json')
+          .then(function (r) { return r.json(); })
+          .then(function (v) {
+            if (v !== true) { try { localStorage.removeItem('eh_pass'); } catch (e) {} location.replace('/gate.html'); }
+          })
+          .catch(function () { /* offline: keep the last approval */ });
+      }
+    })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EVENT HORIZON // 3D Sci-Fi FPS</title>
