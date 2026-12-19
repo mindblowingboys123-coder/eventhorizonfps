@@ -1,5 +1,5 @@
 
-name: Deploy to Firebase Hosting
+name: Deploy Game to Firebase Hosting
 
 on:
   push:
@@ -9,14 +9,12 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Deploy to Firebase
-        uses: FirebaseExtended/action-hosting-deploy@v0
+      - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: eventhorizenfps
+          projectId: sekfdnlsfnefoefnefwoefjdkk
+          target: game
           channelId: live
