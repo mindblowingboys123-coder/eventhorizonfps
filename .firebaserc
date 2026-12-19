@@ -1,3 +1,4 @@
+
 {
   "projects": {
     "default": "eventhorizenfps"
@@ -5,9 +6,6 @@
   "targets": {
     "eventhorizenfps": {
       "hosting": {
-        "main": [
-          "eventhorizenfps"
-        ],
         "game": [
           "sekfdnlsfnefoefnefwoefjdkk"
         ]
