@@ -438,6 +438,12 @@ class EventHorizonGame {
     document.getElementById('btn-exit-to-menu').addEventListener('click', () => {
       this.returnToMenu();
     });
+    // Leave the game for the 404 page in this tab. The approval stays, so "Back to game" works there.
+    document.getElementById('btn-leave-site').addEventListener('click', () => {
+      this.controls.unlock();
+      this.multiplayer.disconnect();
+      location.href = '/gate.html';
+    });
 
     // Pointer lock events
     window.addEventListener('pointer_lock_change', (e) => {

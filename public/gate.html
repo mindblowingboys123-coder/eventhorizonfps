@@ -56,6 +56,7 @@
   <div id="intro">
     <p>The page you requested does not exist, may have been moved, or is temporarily unavailable.</p>
     <button id="signin">Sign in</button>
+    <button id="backGame" class="ghost" style="display:none;margin-left:.5rem">Back to game</button>
   </div>
 
   <!-- Visitor: enter email -->
@@ -158,6 +159,12 @@ function goGame(pass) {
 
 // ---------- visitor: first screen ----------
 $('signin').onclick = () => { show('form'); $('email').focus(); };
+try {
+  if (localStorage.getItem(PASS_KEY)) {
+    $('backGame').style.display = 'inline-block';
+    $('backGame').onclick = () => location.replace('/index.html');
+  }
+} catch (e) {}
 
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -193,7 +200,13 @@ function watchSignup(id) {
       $('waitMsg').textContent = 'Your request was removed. Reason: ' + (v.reason || 'No reason given.');
       return;
     }
-    if (v.approved === true) { goGame(id); return; }
+    if (v.approved === true) {
+      let already = false;
+      try { already = localStorage.getItem(PASS_KEY) === id; } catch (e) {}
+      if (already) { show('intro'); return; }   // they left the game on purpose; wait for "Back to game"
+      goGame(id);
+      return;
+    }
     let named = false;
     try { named = localStorage.getItem(NAMED_KEY) === id; } catch (e) {}
     if (v.requested === true && !named) { show('askPanel'); return; }
